@@ -499,3 +499,81 @@ def test_role_management_boundaries(client, scenario, mysql_session):
     assert client.post(roles, headers=member, json={
         "name": "관리팀", "permissions": ["church.manage"]
     }).status_code == 403
+
+
+def test_church_directory_and_platform_admin(client, scenario, mysql_session):
+    from app.services.platform_admin import set_platform_admin
+    root = "/api/v1/churches"
+    source = f"{root}/{scenario.church.id}"
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    profile = {
+        "name": f"새 교회 {uuid4().hex[:12]}",
+        "pastor": "담임목사",
+        "phone": "043-123-4567",
+        "address": "청주시",
+        "introduction": " 환영합니다 ",
+    }
+    assert client.get(source, headers=member).status_code == 403
+    local = client.get(source, headers=admin).json()
+    assert local["can_edit"] and not local["can_create"]
+    assert client.post(source + "/registrations", headers=admin, json=profile).status_code == 403
+    set_platform_admin(mysql_session, scenario.admin, True)
+    assert client.get(source, headers=admin).json()["can_create"]
+    assert client.post(source + "/registrations", headers=admin, json={"name": " "}).status_code == 422
+    created = client.post(source + "/registrations", headers=admin, json=profile)
+    assert created.status_code == 201, created.text
+    church = created.json()
+    url = f"{root}/{church['id']}"
+    assert church in client.get(root, headers=member).json()
+    assert set(church) == {"id", "name", "code"}
+    assert client.post(source + "/registrations", headers=admin, json=profile).status_code == 409
+    detail = client.get(url, headers=admin).json()
+    assert detail["can_edit"] and detail["introduction"] == "환영합니다"
+    assert "live_entry_password_hash" not in detail
+    memberships = client.get("/api/v1/users/me/memberships", headers=admin).json()
+    assert {m["church"]["id"] for m in memberships} >= {scenario.church.id, scenario.other_church.id, church["id"]}
+    new = next(m for m in memberships if m["church"]["id"] == church["id"])
+    assert new["role"]["code"] == "platform_admin" and new["status"] == "approved"
+    updated = client.put(url, headers=admin, json=profile | {"name": profile["name"] + " 수정", "phone": ""})
+    assert updated.status_code == 200 and updated.json()["code"] == church["code"]
+    assert client.get(url, headers=admin).json()["phone"] is None
+    join = client.post(url + "/memberships", headers=member).json()
+    assert client.get(url, headers=member).status_code == 403
+    assert client.post(f"{url}/memberships/{join['membership_id']}/approve", headers=admin, json={
+        "role_id": scenario.member_role.id, "granted_permissions": [], "denied_permissions": [],
+    }).status_code == 200
+    detail = client.get(url, headers=member).json()
+    assert detail["address"] == "청주시" and not detail["can_edit"] and not detail["can_create"]
+    assert client.put(url, headers=member, json=profile).status_code == 403
+    assert client.post(url + "/registrations", headers=member, json=profile).status_code == 403
+    assert client.get(f"{root}/{scenario.other_church.id}", headers=admin).json()["can_edit"]
+    set_platform_admin(mysql_session, scenario.admin, False)
+    assert client.get(url, headers=admin).status_code == 403
+    assert client.get(source, headers=admin).json()["can_edit"]
+    assert not client.get(source, headers=admin).json()["can_create"]
+    assert client.put(f"{root}/{scenario.other_church.id}", headers=admin, json=profile).status_code == 403
+    assert all(m["church"]["id"] != church["id"] for m in
+               client.get("/api/v1/users/me/memberships", headers=admin).json())
+    assert client.post(url + "/memberships", headers=admin).json()["status"] == "pending"
+
+
+def test_platform_access_preserves_pending_and_blocks_local_role_changes(client, scenario, mysql_session):
+    from app.services.platform_admin import set_platform_admin
+
+    root = f"/api/v1/churches/{scenario.church.id}"
+    local = scenario.headers(scenario.admin)
+    account = scenario.headers(scenario.applicant)
+    pending = client.post(root + "/memberships", headers=account).json()
+    mid = pending["membership_id"]
+    set_platform_admin(mysql_session, scenario.applicant, True)
+    assert client.get("/api/v1/users/me", headers=account).json()["is_platform_admin"]
+    assert client.get(root, headers=account).json()["can_create"]
+    assert client.post(f"{root}/memberships/{mid}/approve", headers=local, json={
+        "role_id": scenario.member_role.id, "granted_permissions": [], "denied_permissions": [],
+    }).status_code == 403
+    set_platform_admin(mysql_session, scenario.applicant, False)
+    assert not client.get("/api/v1/users/me", headers=account).json()["is_platform_admin"]
+    restored = client.get("/api/v1/users/me/memberships", headers=account).json()
+    assert [(m["membership_id"], m["status"]) for m in restored] == [(mid, "pending")]
+    assert client.get(root, headers=account).status_code == 403

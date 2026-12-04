@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
-import '../../core/permission/app_permission.dart';
 import '../models/notice_audience.dart';
 import '../models/church.dart';
 
@@ -22,7 +21,7 @@ class NoticeAudienceEditor extends StatelessWidget {
     final church = state?.activeMembership?.church;
     if (state == null ||
         church == null ||
-        !state.has(AppPermission.churchManage)) {
+        state.currentUser?.isPlatformAdmin != true) {
       return const SizedBox.shrink();
     }
     return NoticeAudienceField(

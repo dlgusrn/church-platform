@@ -232,6 +232,7 @@ def test_notice_audiences_and_popup_windows(client, scenario, mysql_session):
         return f"/api/v1/churches/{church.id}"
 
     root = f"/api/v1/churches/{a.id}"
+    scenario.admin.is_platform_admin = True
     other = join(b)
     public = {"all_churches": True}
     selected = {"church_ids": [b.id]}
@@ -263,16 +264,14 @@ def test_notice_audiences_and_popup_windows(client, scenario, mysql_session):
     assert client.post(other + "/popup-notices", headers=headers, json=payload).status_code == 201
     assert client.patch(path, headers=headers, json={"audience": public}).status_code == 409
     assert client.get(new + "/popup-notices/current", headers=headers).json()["id"] == popup["id"]
+    scenario.admin.is_platform_admin = False
+    mysql_session.commit()
+    assert client.delete(f"{url}/{nid}", headers=headers).status_code == 403
+    assert client.delete(path, headers=headers).status_code == 403
 
 
 def test_cross_church_requires_management(client, scenario, mysql_session):
     church = scenario.church
-    membership = mysql_session.scalar(select(ChurchMembership).where(
-        ChurchMembership.user_id == scenario.admin.id, ChurchMembership.church_id == church.id))
-    permission = mysql_session.scalar(select(Permission).where(Permission.code == "church.manage"))
-    mysql_session.add(MembershipPermissionOverride(
-        membership_id=membership.id, permission_id=permission.id, effect=PermissionEffect.DENY))
-    mysql_session.commit()
     headers = scenario.headers(scenario.admin)
     url = f"/api/v1/churches/{church.id}/notices"
     payload = {"title": "교회", "content": "내용"}

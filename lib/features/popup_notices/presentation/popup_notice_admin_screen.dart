@@ -7,7 +7,6 @@ import '../../../shared/models/notice_audience.dart';
 import '../../../shared/widgets/notice_audience_field.dart';
 import '../../../shared/widgets/notice_period.dart';
 import '../../../app/app_scope.dart';
-import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../data/popup_notice_repository.dart';
 import '../domain/popup_notice_models.dart';
@@ -107,7 +106,7 @@ class _PopupNoticeAdminScreenState extends State<PopupNoticeAdminScreen> {
             final item = items[index];
             final canEdit = item.audience == null ||
                 item.audience!.isLocal(item.churchId) ||
-                AppScope.of(context).has(AppPermission.churchManage);
+                AppScope.of(context).currentUser?.isPlatformAdmin == true;
             return Card(
               child: InkWell(
                 borderRadius: AppRadii.card,

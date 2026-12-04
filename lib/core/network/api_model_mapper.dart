@@ -64,6 +64,7 @@ abstract final class ApiModelMapper {
     return AppUser(
       id: '${map['id']}',
       name: map['name'] as String? ?? '',
+      isPlatformAdmin: map['is_platform_admin'] == true,
       loginId: email ?? phone ?? '',
       email: email,
       phone: phone,

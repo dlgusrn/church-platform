@@ -12,6 +12,7 @@ class UserResponse(BaseModel):
     phone: str | None
     email_verified_at: datetime | None
     phone_verified_at: datetime | None
+    is_platform_admin: bool = False
     is_active: bool
     created_at: datetime
     updated_at: datetime

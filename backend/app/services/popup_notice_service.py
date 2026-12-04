@@ -60,7 +60,7 @@ class PopupNoticeService:
         try:
             self._lock_publishers(church_id)
             membership = self.memberships.get_by_user_and_church(user_id, church_id)
-            if membership is None or membership.status is not MembershipStatus.APPROVED:
+            if membership is None or membership.access_status is not MembershipStatus.APPROVED:
                 raise RequestValidationError("Approved church membership required")
             values = self._normalized_values(request.model_dump(exclude={"audience"}))
             notice = PopupNotice(church_id=church_id, author_membership_id=membership.id, audience_scope="local", **values)

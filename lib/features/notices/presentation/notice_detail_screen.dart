@@ -79,7 +79,7 @@ class _NoticeDetailScreenState extends State<NoticeDetailScreen> {
       builder: (context, snapshot) {
         final notice = snapshot.data;
         final canEdit = notice != null && notice.churchId == state.activeMembership?.church.id &&
-            (notice.audience == null || notice.audience!.isLocal(notice.churchId) || state.has(AppPermission.churchManage));
+            (notice.audience == null || notice.audience!.isLocal(notice.churchId) || state.currentUser?.isPlatformAdmin == true);
         return Scaffold(
           appBar: AppBar(
             title: const Text('공지사항'),

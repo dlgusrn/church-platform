@@ -26,9 +26,10 @@ class AuthorizationService:
 
     def require_approved_membership(self, *, user_id: int, church_id: int) -> None:
         membership = self.memberships.get_by_user_and_church(user_id, church_id)
-        if membership is None or membership.status is not MembershipStatus.APPROVED:
+        if membership is None or membership.access_status is not MembershipStatus.APPROVED:
             raise ForbiddenError("Approved church membership required")
 
     def require_church_membership(self, *, user_id: int, church_id: int) -> None:
-        if self.memberships.get_by_user_and_church(user_id, church_id) is None:
+        member = self.memberships.get_by_user_and_church(user_id, church_id)
+        if member is None or member.access_status is MembershipStatus.REJECTED:
             raise ForbiddenError("Church membership required")

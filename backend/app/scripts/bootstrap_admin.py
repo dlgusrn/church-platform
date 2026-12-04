@@ -37,6 +37,7 @@ def configure_admin_membership(
             church_id=church.id,
             requested_at=now,
         )
+    membership.platform_only = False
     membership.status = MembershipStatus.APPROVED
     membership.role_id = admin_role.id
     membership.approved_at = now

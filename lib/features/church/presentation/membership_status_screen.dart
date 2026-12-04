@@ -79,7 +79,7 @@ class MembershipStatusScreen extends StatelessWidget {
                 ),
               ),
             ),
-          if (state.joinableChurches.isNotEmpty) ...[
+          if (!user.isPlatformAdmin) ...[
             const SizedBox(height: AppSpacing.sm),
             OutlinedButton.icon(
               onPressed: () => Navigator.of(context).push(

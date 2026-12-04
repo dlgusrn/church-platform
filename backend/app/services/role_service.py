@@ -27,7 +27,7 @@ class RoleService:
         self.allowed = get_permission_breakdown(member).effective_permissions
         if not {"role.view", "role.manage"} <= self.allowed:
             raise ForbiddenError("역할 조회 및 관리 권한이 필요합니다.")
-        self.own_role = member.role_id
+        self.own_role = None if member.user.is_platform_admin else member.role_id
 
     def _editable(self, role_id: int) -> Role:
         role = self.session.scalar(

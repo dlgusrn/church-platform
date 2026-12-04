@@ -14,6 +14,8 @@ from app.models.enums import MembershipStatus, PermissionEffect
 from app.models.membership import ChurchMembership
 from app.models.permission_override import MembershipPermissionOverride
 from app.models.role import Role
+from app.models.user import User
+from app.services.platform_admin import ensure_contexts
 from app.repositories.church_repository import ChurchRepository
 from app.repositories.membership_repository import MembershipRepository
 from app.repositories.permission_repository import PermissionRepository
@@ -49,7 +51,7 @@ class MembershipService:
         membership = self.memberships.get_by_user_and_church(
             user_id, church_id, for_update=True
         )
-        if membership is not None and membership.status in {
+        if membership is not None and membership.access_status in {
             MembershipStatus.PENDING,
             MembershipStatus.APPROVED,
         }:
@@ -67,6 +69,7 @@ class MembershipService:
                 membership.church = church
             else:
                 self.memberships.clear_overrides(membership)
+                membership.platform_only = False
                 membership.status = MembershipStatus.PENDING
                 membership.role_id = None
                 membership.role = None
@@ -80,9 +83,13 @@ class MembershipService:
         return self._membership_response(membership, PermissionBreakdown(set(), set(), set(), set()))
 
     def list_my_memberships(self, user_id: int) -> list[MembershipResponse]:
+        user = self.session.get(User, user_id)
+        if user and user.is_platform_admin and ensure_contexts(self.session, user):
+            self.session.commit()
         return [
             self._membership_response(item, get_permission_breakdown(item))
             for item in self.memberships.list_for_user(user_id)
+            if item.church.is_active and (not item.platform_only or item.user.is_platform_admin)
         ]
 
     def list_approved(
@@ -164,6 +171,8 @@ class MembershipService:
         membership = self.memberships.get_by_id(membership_id, for_update=True)
         if membership is None or membership.church_id != church_id:
             raise NotFoundError("Membership not found")
+        if membership.user.is_platform_admin or membership.platform_only:
+            raise ForbiddenError("최상위 관리자는 교회에서 변경할 수 없습니다.")
         return membership
 
     def _assign_permissions(
@@ -233,8 +242,9 @@ class MembershipService:
         return MembershipResponse(
             membership_id=membership.id,
             church=ChurchResponse.model_validate(membership.church),
-            status=membership.status,
-            role=self._role_summary(membership.role),
+            status=membership.access_status,
+            role=(RoleSummary(id=0, code="platform_admin", name="최상위 관리자", is_system=True)
+                  if membership.user.is_platform_admin else self._role_summary(membership.role)),
             requested_at=membership.requested_at,
             approved_at=membership.approved_at,
             effective_permissions=sorted(breakdown.effective_permissions),

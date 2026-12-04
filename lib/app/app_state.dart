@@ -409,7 +409,11 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
         notifyListeners();
         return;
       }
-      if (updated.name != currentUser?.name || updated.email != currentUser?.email ||
+      if (updated.isPlatformAdmin != currentUser?.isPlatformAdmin ||
+          next.church.name != previous.church.name ||
+          !listEquals(updated.memberships.map((m) => (m.id, m.status, m.church.name)).toList(),
+              currentUser?.memberships.map((m) => (m.id, m.status, m.church.name)).toList()) ||
+          updated.name != currentUser?.name || updated.email != currentUser?.email ||
           updated.phone != currentUser?.phone || next.role?.id != previous.role?.id || next.role?.name != previous.role?.name ||
           !setEquals(next.effectivePermissions, previous.effectivePermissions)) {
         currentUser = updated;

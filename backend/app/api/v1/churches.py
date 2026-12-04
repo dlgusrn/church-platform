@@ -7,7 +7,7 @@ from app.dependencies.permissions import (
     PermissionManagePermission,
     RoleViewPermission,
 )
-from app.schemas.church import ChurchResponse
+from app.schemas.church import ChurchDetail, ChurchProfile, ChurchResponse
 from app.schemas.membership import (
     ApprovedMembershipResponse,
     MembershipManagementResponse,
@@ -144,3 +144,22 @@ def delete_role(
     session: DatabaseSession,
 ) -> None:
     RoleService(session, church_id, current_user.id).delete(role_id)
+
+
+@router.get("/{church_id}")
+def church_detail(church_id: int, current_user: CurrentUser, session: DatabaseSession) -> ChurchDetail:
+    return ChurchService(session).detail(church_id, current_user.id)
+
+
+@router.put("/{church_id}")
+def update_church(
+    church_id: int, request: ChurchProfile, current_user: CurrentUser, session: DatabaseSession,
+) -> ChurchResponse:
+    return ChurchService(session).save_profile(church_id, current_user.id, request, create=False)
+
+
+@router.post("/{church_id}/registrations", status_code=status.HTTP_201_CREATED)
+def register_church(
+    church_id: int, request: ChurchProfile, current_user: CurrentUser, session: DatabaseSession,
+) -> ChurchResponse:
+    return ChurchService(session).save_profile(church_id, current_user.id, request, create=True)

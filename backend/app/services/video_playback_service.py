@@ -151,7 +151,7 @@ class VideoPlaybackService:
 
     def _require_playable(self, church_id: int, video_id: int, user_id: int) -> Video:
         membership = self.videos.memberships.get_by_user_and_church(user_id, church_id)
-        if membership is None or membership.status is not MembershipStatus.APPROVED:
+        if membership is None or membership.access_status is not MembershipStatus.APPROVED:
             raise ForbiddenError("Approved church membership required")
         video = self.videos._video_or_raise(church_id, video_id)
         if not video.is_published and not self.videos._has_manage_permission(church_id, user_id):

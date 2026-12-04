@@ -8,6 +8,8 @@ import '../../auth/presentation/account_screen.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../shared/widgets/overflow_only_scroll_physics.dart';
+import '../../church/data/church_repository.dart';
+import '../../church/presentation/church_profile_screen.dart';
 import '../../church/presentation/membership_admin_screen.dart';
 import '../../church/presentation/role_admin_screen.dart';
 import '../../church/presentation/membership_status_screen.dart';
@@ -28,6 +30,7 @@ class MoreScreen extends StatelessWidget {
     final state = AppScope.of(context);
     final membership = state.currentChurchMembership!;
     final account = state.authRepository;
+    final directory = state.churchRepository;
     final user = state.currentUser!;
     final canSwitch = state.approvedMemberships.length > 1;
     final permissions = state.effectivePermissions.toList()
@@ -70,6 +73,23 @@ class MoreScreen extends StatelessWidget {
             title: '일반',
             child: _MoreMenuGroup(
               children: [
+                if (membership.isApproved && directory is ManagedChurchRepository)
+                  _MoreMenuItem(
+                    icon: Icons.church_outlined,
+                    title: '교회 정보',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ChurchProfileScreen(
+                          churchId: membership.church.id,
+                          repository: directory,
+                          onSaved: () async {
+                            await state.refreshHomeAndMembership();
+                            await state.loadCatalogs();
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
                 if (account is AccountRepository)
                   for (final password in [false, true])
                     _MoreMenuItem(

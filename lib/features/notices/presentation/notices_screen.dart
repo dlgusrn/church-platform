@@ -44,7 +44,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final repository = state.noticeRepository;
-    final canManage = state.has(AppPermission.churchManage);
+    final canManage = state.currentUser?.isPlatformAdmin == true;
     return Scaffold(
       appBar: AppBar(
         title: Text(includeOwned && canManage ? '공지 관리' : '공지사항'),

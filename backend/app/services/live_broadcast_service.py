@@ -68,7 +68,7 @@ class LiveBroadcastService:
 
     def _viewer(self, church_id: int, user_id: int) -> ChurchMembership:
         membership = MembershipRepository(self.session).get_by_user_and_church(user_id, church_id)
-        if membership is None or membership.status == MembershipStatus.REJECTED:
+        if membership is None or membership.access_status == MembershipStatus.REJECTED:
             raise ForbiddenError("Church membership required")
         return membership
 
@@ -78,7 +78,7 @@ class LiveBroadcastService:
         broadcast = self.broadcasts.current(church_id)
         if broadcast is None:
             return None
-        return self._response(broadcast, viewer_approved=membership.status == MembershipStatus.APPROVED)
+        return self._response(broadcast, viewer_approved=membership.access_status == MembershipStatus.APPROVED)
 
     def enter(self, church_id: int, broadcast_id: int, user_id: int, password: str) -> str:
         church = self._require_church(church_id)
@@ -86,7 +86,7 @@ class LiveBroadcastService:
         broadcast = self.broadcasts.get_for_church(broadcast_id, church_id)
         if broadcast is None or broadcast.status != LiveBroadcastStatus.LIVE:
             raise NotFoundError("현재 진행 중인 방송이 아닙니다.")
-        if membership.status == MembershipStatus.APPROVED:
+        if membership.access_status == MembershipStatus.APPROVED:
             return broadcast.youtube_url
         digest = church.live_entry_password_hash
         if not digest or not verify_password(password, digest):

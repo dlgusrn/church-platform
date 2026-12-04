@@ -79,11 +79,13 @@ class AppUser {
     required this.name,
     required this.loginId,
     required this.memberships,
+    this.isPlatformAdmin = false,
     this.email,
     this.phone,
   });
   final String id;
   final String name;
+  final bool isPlatformAdmin;
   final String loginId;
   final String? email;
   final String? phone;
@@ -96,6 +98,7 @@ class AppUser {
     id: id,
     name: name,
     loginId: loginId,
+    isPlatformAdmin: isPlatformAdmin,
     email: email,
     phone: phone,
     memberships: memberships ?? this.memberships,

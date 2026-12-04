@@ -22,6 +22,7 @@ class ChurchMembership(TimestampMixin, Base):
         UniqueConstraint("user_id", "church_id", name="uq_church_memberships_user_id_church_id"),
     )
 
+    platform_only: Mapped[bool] = mapped_column(default=False, server_default="0")
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
@@ -29,6 +30,12 @@ class ChurchMembership(TimestampMixin, Base):
     church_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("churches.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    @property
+    def access_status(self) -> MembershipStatus:
+        if self.user and self.user.is_platform_admin:
+            return MembershipStatus.APPROVED
+        return self.status
+
     status: Mapped[MembershipStatus] = mapped_column(
         Enum(
             MembershipStatus,

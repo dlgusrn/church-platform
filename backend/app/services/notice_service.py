@@ -39,7 +39,7 @@ class NoticeService:
     ) -> NoticeResponse:
         self._require_church(church_id)
         membership = self.memberships.get_by_user_and_church(user_id, church_id)
-        if membership is None or membership.status is not MembershipStatus.APPROVED:
+        if membership is None or membership.access_status is not MembershipStatus.APPROVED:
             raise ForbiddenError("Approved church membership required")
         notice = Notice(
             church_id=church_id,

@@ -1,6 +1,7 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
+from app.core.permission_codes import PermissionCode
 from app.models.enums import MembershipStatus, PermissionEffect
 from app.models.membership import ChurchMembership
 
@@ -33,6 +34,9 @@ def calculate_effective_permissions(
 
 
 def get_permission_breakdown(membership: ChurchMembership) -> PermissionBreakdown:
+    if membership.user and membership.user.is_platform_admin:
+        codes = {code.value for code in PermissionCode}
+        return PermissionBreakdown(codes, set(), set(), codes)
     role_permissions = {
         permission.code for permission in membership.role.permissions
     } if membership.role is not None else set()

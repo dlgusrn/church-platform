@@ -64,6 +64,7 @@ class MembershipRepository:
             .where(
                 ChurchMembership.church_id == church_id,
                 ChurchMembership.status == MembershipStatus.APPROVED,
+                ~ChurchMembership.user.has(User.is_platform_admin),
             )
             .options(
                 selectinload(ChurchMembership.user),
@@ -87,6 +88,7 @@ class MembershipRepository:
                 .where(
                     ChurchMembership.church_id == church_id,
                     ChurchMembership.status == MembershipStatus.PENDING,
+                    ~ChurchMembership.user.has(User.is_platform_admin),
                 )
                 .options(*membership_load_options())
                 .execution_options(populate_existing=True)
