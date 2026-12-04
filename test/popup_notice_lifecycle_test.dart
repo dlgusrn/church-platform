@@ -132,6 +132,39 @@ void main() {
     );
   });
 
+  test('홈 갱신은 새 팝업과 비활성화를 반영하고 오늘 숨김은 날짜가 바뀌면 풀린다', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final repo = _PopupRepo();
+    final app = _state(repo, PopupSuppressionStore(preferences: Future.value(prefs)));
+    final member = app.currentUser!.approvedMemberships.first;
+    final church = member.church.id;
+    final popup = _popup(church, 'new');
+    repo.expect(church).complete(null);
+    await app.activateChurch(member);
+    Future<void> refresh(PopupNotice? current) async {
+      repo.expect(church).complete(current);
+      await app.refreshHomeAndMembership();
+      await Future<void>.delayed(Duration.zero);
+    }
+    await refresh(popup);
+    expect(app.pendingPopupNotice, popup);
+    await refresh(null);
+    expect(app.pendingPopupNotice, isNull);
+    await refresh(popup);
+    expect(app.claimPendingPopup(popup), isTrue);
+    await app.dismissPopupForToday(popup);
+    await refresh(popup);
+    expect(app.pendingPopupNotice, isNull);
+    await prefs.setString('popup_notice.dismissed.v1/$church/new', '2000-01-01');
+    await refresh(popup);
+    expect(app.pendingPopupNotice, popup);
+    expect(app.claimPendingPopup(popup), isTrue);
+    app.dismissPopupForSession(popup);
+    await refresh(popup);
+    expect(app.pendingPopupNotice, isNull);
+  });
+
   testWidgets(
     'image popup dialog renders with bounded content on a small viewport',
     (tester) async {
@@ -172,6 +205,31 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('다른 화면을 보고 있으면 팝업을 보류하고 돌아왔을 때 한 번만 표시한다', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final app = _state(_PopupRepo(), PopupSuppressionStore());
+    final key = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(AppScope(
+      state: app,
+      child: MaterialApp(
+        navigatorKey: key,
+        home: const PopupNoticeHost(child: Scaffold()),
+      ),
+    ));
+    key.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+    await tester.pumpAndSettle();
+    app.pendingPopupNotice = _popup('sky-gate', 'deferred');
+    app.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    key.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text('닫기'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
 
   testWidgets('no-image popup dialog renders without an image placeholder', (
     tester,
@@ -323,7 +381,7 @@ class _PopupRepo implements PopupNoticeRepository {
   @override
   Future<PopupNotice?> current(String c) {
     calls.add(c);
-    final r = expect(c);
+    final r = _requests.remove(c) ?? _Request();
     r.started.complete();
     return r.result.future;
   }

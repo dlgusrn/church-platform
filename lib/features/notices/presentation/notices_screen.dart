@@ -32,7 +32,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
   Future<void> _openDetail(Notice notice) async {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => NoticeDetailScreen(noticeId: notice.id),
+        builder: (_) => NoticeDetailScreen(noticeId: notice.id, onUpdated: _reload),
       ),
     );
     if (changed == true) _reload();

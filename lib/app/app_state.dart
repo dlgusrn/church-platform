@@ -138,12 +138,20 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
   }
 
   Future<void> dismissPopupForToday(PopupNotice popup) async {
-    await popupSuppressionStore.suppressToday(
-      popup.churchId,
-      popup.id,
-      DateTime.now(),
-    );
-    dismissPopupForSession(popup);
+    final key = _popupKey(popup.churchId, popup.id);
+    consumePopup(popup);
+    try {
+      await popupSuppressionStore.suppressToday(
+        popup.churchId,
+        popup.id,
+        DateTime.now(),
+      );
+    } catch (_) {
+      // If local storage fails, still respect dismissal for this session.
+      _popupSessionSuppressed.add(key);
+    } finally {
+      _popupClaims.remove(key);
+    }
   }
 
   Future<void> restoreSession() async {
@@ -381,6 +389,7 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
         return;
       }
     }
+    _loadCurrentPopup(previous);
     await reloadHome();
   }
 
@@ -544,6 +553,7 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
     roles = [];
     _runtimeAddedPermissions.clear();
     _popupGeneration++;
+    popupFetchInProgress = false;
     pendingPopupNotice = null;
   }
 
@@ -555,23 +565,20 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
     notifyListeners();
     try {
       final popup = await repository.current(membership.church.id);
-      if (generation != _popupGeneration ||
-          activeMembership?.id != membership.id ||
-          popup == null)
+      if (generation != _popupGeneration || activeMembership?.id != membership.id) return;
+      if (popup == null || popup.churchId != membership.church.id) {
+        pendingPopupNotice = null;
         return;
-      final key = _popupKey(popup.churchId, popup.id);
-      if (_popupSessionSuppressed.contains(key) ||
-          await popupSuppressionStore.isSuppressedToday(
-            popup.churchId,
-            popup.id,
-            DateTime.now(),
-          ))
-        return;
-      if (generation == _popupGeneration &&
-          activeMembership?.id == membership.id) {
-        pendingPopupNotice = popup;
-        notifyListeners();
       }
+      final key = _popupKey(popup.churchId, popup.id);
+      final hidden = await popupSuppressionStore.isSuppressedToday(
+        popup.churchId, popup.id, DateTime.now(),
+      );
+      if (generation != _popupGeneration || activeMembership?.id != membership.id) return;
+      pendingPopupNotice = hidden || _popupSessionSuppressed.contains(key) ||
+              _popupClaims.contains(key)
+          ? null
+          : popup;
     } catch (_) {
       // A popup failure must not block authenticated home entry.
     } finally {

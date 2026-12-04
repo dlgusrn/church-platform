@@ -7,7 +7,8 @@ import '../domain/notice_models.dart';
 import 'notice_editor_screen.dart';
 
 class NoticeDetailScreen extends StatefulWidget {
-  const NoticeDetailScreen({super.key, required this.noticeId});
+  const NoticeDetailScreen({super.key, required this.noticeId, this.onUpdated});
+  final VoidCallback? onUpdated;
   final String noticeId;
   @override
   State<NoticeDetailScreen> createState() => _NoticeDetailScreenState();
@@ -33,6 +34,7 @@ class _NoticeDetailScreenState extends State<NoticeDetailScreen> {
     setState(() {
       _notice = Future.value(updatedNotice);
     });
+    widget.onUpdated?.call();
   }
 
   Future<void> _delete() async {

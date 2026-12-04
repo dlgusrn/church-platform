@@ -18,11 +18,11 @@ class _PopupNoticeHostState extends State<PopupNoticeHost> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_scheduled) return;
+    if (ModalRoute.isCurrentOf(context) == false || _scheduled) return;
     _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
-      if (mounted) _show();
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) _show();
     });
   }
 
