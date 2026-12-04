@@ -69,6 +69,7 @@ class MembershipService:
                 membership.church = church
             else:
                 self.memberships.clear_overrides(membership)
+                membership.removed_at = None
                 membership.platform_only = False
                 membership.status = MembershipStatus.PENDING
                 membership.role_id = None
@@ -89,7 +90,9 @@ class MembershipService:
         return [
             self._membership_response(item, get_permission_breakdown(item))
             for item in self.memberships.list_for_user(user_id)
-            if item.church.is_active and (not item.platform_only or item.user.is_platform_admin)
+            if item.church.is_active and (
+                item.user.is_platform_admin or (not item.platform_only and item.removed_at is None)
+            )
         ]
 
     def list_approved(
@@ -155,6 +158,30 @@ class MembershipService:
         membership.rejected_at = datetime.now(UTC)
         self.session.commit()
         return self._membership_response(membership, PermissionBreakdown(set(), set(), set(), set()))
+
+    def remove(self, church_id: int, membership_id: int, actor_id: int) -> None:
+        actor = self.memberships.get_by_user_and_church(actor_id, church_id, for_update=True)
+        if actor is None:
+            raise ForbiddenError("회원 관리 권한이 없습니다.")
+        allowed = get_permission_breakdown(actor).effective_permissions
+        if "member.manage" not in allowed:
+            raise ForbiddenError("회원 관리 권한이 없습니다.")
+        member = self._locked_target(church_id, membership_id)
+        if member.user_id == actor_id:
+            raise ForbiddenError("본인의 소속은 해제할 수 없습니다.")
+        if member.status is not MembershipStatus.APPROVED:
+            raise ConflictError("승인된 회원만 소속을 해제할 수 있습니다.")
+        if not get_permission_breakdown(member).effective_permissions <= allowed:
+            raise ForbiddenError("본인에게 없는 권한을 가진 회원입니다. 상위 관리자에게 문의해 주세요.")
+
+        # Keep the membership ID for existing notice authors and future applications.
+        self.memberships.clear_overrides(member)
+        member.role = None
+        member.status = MembershipStatus.REJECTED
+        member.approved_at = None
+        member.rejected_at = None
+        member.removed_at = datetime.now(UTC)
+        self.session.commit()
 
     def update_permissions(
         self,

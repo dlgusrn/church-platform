@@ -77,6 +77,16 @@ class ApiMembershipRepository implements MembershipRepository {
   );
 
   @override
+  Future<void> remove({
+    required String churchId,
+    required String membershipId,
+  }) async {
+    await client.post(
+      '/api/v1/churches/$churchId/memberships/$membershipId/remove',
+    );
+  }
+
+  @override
   Future<ChurchMembership> reject({
     required String churchId,
     required String membershipId,

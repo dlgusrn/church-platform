@@ -24,6 +24,7 @@ abstract interface class MembershipRepository {
     Set<AppPermission> addedPermissions,
     Set<AppPermission> excludedPermissions,
   });
+  Future<void> remove({required String churchId, required String membershipId});
   Future<ChurchMembership> reject({
     required String churchId,
     required String membershipId,

@@ -92,6 +92,18 @@ def reject_membership(
     return MembershipService(session).reject(church_id, membership_id)
 
 
+@router.post("/{church_id}/memberships/{membership_id}/remove")
+def remove_membership(
+    church_id: int,
+    membership_id: int,
+    current_user: CurrentUser,
+    _permission: MemberManagePermission,
+    session: DatabaseSession,
+) -> dict[str, bool]:
+    MembershipService(session).remove(church_id, membership_id, current_user.id)
+    return {"removed": True}
+
+
 @router.patch(
     "/{church_id}/memberships/{membership_id}/permissions",
     response_model=MembershipManagementResponse,

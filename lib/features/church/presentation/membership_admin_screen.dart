@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/permission/app_role.dart';
 import '../../../core/permission/effective_permission.dart';
@@ -114,6 +115,61 @@ class _MembersState extends State<_Members> {
       if (mounted && request == _request) _error = '회원 목록을 불러오지 못했습니다.';
     } finally {
       if (mounted && request == _request) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _remove(ChurchMembership member) async {
+    if (_editing) return;
+    final state = AppScope.of(context);
+    final name = member.applicantName ?? '회원';
+    final church = member.church.name;
+    final login = member.applicantLoginId;
+    setState(() => _editing = true);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('교회 소속 해제'),
+          content: Text(
+            '$name${login == null ? "" : " ($login)"}님의 $church 소속을 해제하시겠습니까?\n\n'
+            '이 교회의 역할과 권한이 사라지며 다시 가입하려면 승인이 필요합니다. 계정과 다른 교회 소속은 유지됩니다.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('취소'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text(
+                '소속 해제',
+                style: TextStyle(color: AppColors.danger),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (!mounted ||
+          confirmed != true ||
+          state.activeMembership?.church.id != widget.churchId)
+        return;
+      await state.membershipRepository.remove(
+        churchId: widget.churchId,
+        membershipId: member.id,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$name님의 $church 소속을 해제했습니다.')));
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is ApiException && error.statusCode == 403
+          ? '이 회원의 소속을 해제할 권한이 없습니다.'
+          : '소속 해제 결과를 확인하지 못했습니다. 회원 목록을 새로고침해 주세요.';
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _editing = false);
     }
   }
 
@@ -249,7 +305,24 @@ class _MembersState extends State<_Members> {
                           '가입 신청 $date',
                       ].join('\n'),
                     ),
-                    trailing: canEdit ? const Icon(Icons.chevron_right) : null,
+                    trailing:
+                        widget.approved &&
+                            !self &&
+                            state.has(AppPermission.memberManage)
+                        ? PopupMenuButton<String>(
+                            tooltip: '회원 관리 메뉴',
+                            enabled: !_editing,
+                            onSelected: (_) => _remove(m),
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: 'remove',
+                                child: Text('소속 해제'),
+                              ),
+                            ],
+                          )
+                        : canEdit
+                        ? const Icon(Icons.chevron_right)
+                        : null,
                     onTap: canEdit && !_editing ? () => _manage(m) : null,
                   ),
                 );

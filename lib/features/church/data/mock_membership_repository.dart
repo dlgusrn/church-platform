@@ -118,6 +118,27 @@ class MockMembershipRepository implements MembershipRepository {
   );
 
   @override
+  Future<void> remove({
+    required String churchId,
+    required String membershipId,
+  }) async {
+    for (final user in store.users) {
+      final kept = user.memberships
+          .where(
+            (m) =>
+                m.id != membershipId ||
+                m.church.id != churchId ||
+                !m.isApproved,
+          )
+          .toList();
+      if (kept.length == user.memberships.length) continue;
+      store.replaceUser(user.copyWith(memberships: kept));
+      return;
+    }
+    throw const MembershipException('승인된 회원을 찾을 수 없습니다.');
+  }
+
+  @override
   Future<ChurchMembership> reject({
     required String churchId,
     required String membershipId,

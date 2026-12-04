@@ -41,6 +41,7 @@ def configure_admin_membership(
     membership.status = MembershipStatus.APPROVED
     membership.role_id = admin_role.id
     membership.approved_at = now
+    membership.removed_at = None
     membership.rejected_at = None
     return membership
 

@@ -135,6 +135,45 @@ void main() {
     expect(fallback.activeMembership, isNull);
   });
 
+  testWidgets('소속 해제는 확인 후에만 처리하고 검색 목록을 갱신한다', (tester) async {
+    final f = createFixture();
+    final admin = f.store.userById('user-c')!;
+    f.state
+      ..currentUser = admin
+      ..activeMembership = admin.approvedMemberships.first
+      ..status = AppSessionStatus.authenticated;
+    for (final permission in [AppPermission.memberView, AppPermission.memberManage]) {
+      if (!f.state.has(permission)) f.state.toggleRuntimePermission(permission);
+    }
+    await tester.pumpWidget(AppScope(
+      state: f.state,
+      child: const MaterialApp(home: MembershipAdminScreen()),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('회원 관리'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(
+      of: find.widgetWithText(ListTile, '직원 관리자 (나)'),
+      matching: find.byTooltip('회원 관리 메뉴'),
+    ), findsNothing);
+    await tester.enterText(find.byType(TextField), 'member@');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    for (final choice in ['취소', '소속 해제']) {
+      await tester.tap(find.byTooltip('회원 관리 메뉴'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('소속 해제'));
+      await tester.pumpAndSettle();
+      expect(find.text('교회 소속 해제'), findsOneWidget);
+      expect(f.store.userById('user-b')!.approvedMemberships, isNotEmpty);
+      await tester.tap(find.text(choice));
+      await tester.pumpAndSettle();
+    }
+    expect(f.store.userById('user-b')!.approvedMemberships, isEmpty);
+    expect(find.byTooltip('회원 관리 메뉴'), findsNothing);
+    expect(find.text('member@'), findsOneWidget);
+  });
+
   testWidgets('회원 검색 후 역할 변경 시 개인 권한 유지 및 본인 수정 방지', (tester) async {
     final f = createFixture();
     final admin = f.store.userById('user-c')!;

@@ -577,3 +577,71 @@ def test_platform_access_preserves_pending_and_blocks_local_role_changes(client,
     restored = client.get("/api/v1/users/me/memberships", headers=account).json()
     assert [(m["membership_id"], m["status"]) for m in restored] == [(mid, "pending")]
     assert client.get(root, headers=account).status_code == 403
+
+
+def test_remove_affiliation_and_reapply(client, scenario, mysql_session):
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    base = f"/api/v1/churches/{scenario.church.id}"
+    other = f"/api/v1/churches/{scenario.other_church.id}"
+    mid = client.post(base + "/memberships", headers=member).json()["membership_id"]
+    target = f"{base}/memberships/{mid}"
+    remove = target + "/remove"
+    assert client.post(remove, headers=admin).status_code == 409
+    assert client.post(target + "/approve", headers=admin, json={
+        "role_id": scenario.member_role.id, "granted_permissions": ["notice.create"],
+    }).status_code == 200
+    mysql_session.add(ChurchMembership(
+        user_id=scenario.applicant.id, church_id=scenario.other_church.id,
+        status=MembershipStatus.APPROVED, role_id=scenario.member_role.id,
+        requested_at=datetime.now(UTC), approved_at=datetime.now(UTC),
+    ))
+    mysql_session.commit()
+    notice = client.post(base + "/notices", headers=member, json={"title": "기록", "content": "내용"})
+    assert notice.status_code == 201
+    assert client.post(remove, headers=member).status_code == 403
+    assert client.post(remove, headers=admin).status_code == 200
+    assert client.post(remove, headers=admin).status_code == 409
+    assert client.get(base, headers=member).status_code == 403
+    assert client.get(base + "/live-broadcasts/current", headers=member).status_code == 403
+    assert client.get(other, headers=member).status_code == 200
+    assert client.get("/api/v1/users/me", headers=member).status_code == 200
+    remaining = client.get("/api/v1/users/me/memberships", headers=member).json()
+    assert [m["church"]["id"] for m in remaining] == [scenario.other_church.id]
+    assert client.get(f"{base}/notices/{notice.json()['id']}", headers=admin).status_code == 200
+    mysql_session.expire_all()
+    record = mysql_session.get(ChurchMembership, mid)
+    assert record.removed_at and record.rejected_at is None
+    assert record.role_id is None and not record.permission_overrides
+    again = client.post(base + "/memberships", headers=member).json()
+    assert again["membership_id"] == mid and again["status"] == "pending"
+    assert not again["effective_permissions"]
+    mysql_session.refresh(record)
+    assert record.removed_at is None
+
+
+def test_removal_protects_self_other_church_and_platform(client, scenario, mysql_session):
+    from app.services.platform_admin import set_platform_admin
+
+    base = f"/api/v1/churches/{scenario.church.id}/memberships"
+    admin = scenario.headers(scenario.admin)
+    assert client.post(f"{base}/{scenario.admin_membership.id}/remove", headers=admin).status_code == 403
+    set_platform_admin(mysql_session, scenario.applicant, True)
+    account = scenario.headers(scenario.applicant)
+    rows = client.get("/api/v1/users/me/memberships", headers=account).json()
+    for row in rows:
+        response = client.post(f"{base}/{row['membership_id']}/remove", headers=admin)
+        assert response.status_code == (403 if row["church"]["id"] == scenario.church.id else 404)
+
+
+def test_member_manager_cannot_remove_more_privileged_member(client, scenario):
+    base = f"/api/v1/churches/{scenario.church.id}/memberships"
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    mid = client.post(base, headers=member).json()["membership_id"]
+    assert client.post(f"{base}/{mid}/approve", headers=admin, json={
+        "role_id": scenario.member_role.id, "granted_permissions": ["member.manage"],
+    }).status_code == 200
+    target = f"{base}/{scenario.admin_membership.id}/remove"
+    assert client.post(target, headers=member).status_code == 403
+    assert client.get(base + "/approved", headers=admin).status_code == 200
