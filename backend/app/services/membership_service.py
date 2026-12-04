@@ -20,6 +20,7 @@ from app.repositories.permission_repository import PermissionRepository
 from app.repositories.role_repository import RoleRepository
 from app.schemas.church import ChurchResponse
 from app.schemas.membership import (
+    ApprovedMembershipResponse,
     MembershipManagementResponse,
     MembershipPermissionUpdateRequest,
     MembershipResponse,
@@ -82,6 +83,22 @@ class MembershipService:
         return [
             self._membership_response(item, get_permission_breakdown(item))
             for item in self.memberships.list_for_user(user_id)
+        ]
+
+    def list_approved(
+        self, church_id: int, query: str, offset: int, limit: int
+    ) -> list[ApprovedMembershipResponse]:
+        return [
+            ApprovedMembershipResponse(
+                membership_id=item.id,
+                user=UserSummary.model_validate(item.user, from_attributes=True),
+                church=ChurchResponse.model_validate(item.church),
+                status=item.status,
+                requested_at=item.requested_at,
+                approved_at=item.approved_at,
+                role=self._role_summary(item.role),
+            )
+            for item in self.memberships.list_approved(church_id, query, offset, limit)
         ]
 
     def list_pending(self, church_id: int) -> list[PendingMembershipResponse]:

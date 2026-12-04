@@ -10,6 +10,12 @@ abstract interface class MembershipRepository {
   Future<List<ChurchMembership>> getPendingMemberships({
     required String churchId,
   });
+  Future<List<ChurchMembership>> getApprovedMemberships({
+    required String churchId,
+    required String query,
+    required int offset,
+    required int limit,
+  });
   Future<MembershipPermissionBreakdown> getPermissions(String membershipId);
   Future<ChurchMembership> approve({
     required String churchId,

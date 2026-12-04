@@ -8,6 +8,7 @@ import 'package:church_app/core/navigation/app_destination.dart';
 import 'package:church_app/core/permission/app_permission.dart';
 import 'package:church_app/core/permission/effective_permission.dart';
 import 'package:church_app/core/permission/mock_role_repository.dart';
+import 'package:church_app/features/church/presentation/membership_admin_screen.dart';
 import 'package:church_app/features/church/data/membership_repository.dart';
 import 'package:church_app/features/church/data/mock_church_repository.dart';
 import 'package:church_app/features/church/data/mock_membership_repository.dart';
@@ -62,6 +63,92 @@ createFixture() {
 }
 
 void main() {
+  testWidgets('회원 검색 후 역할 변경 시 개인 권한 유지 및 본인 수정 방지', (tester) async {
+    final f = createFixture();
+    final admin = f.store.userById('user-c')!;
+    f.state
+      ..currentUser = admin
+      ..activeMembership = admin.approvedMemberships.first
+      ..status = AppSessionStatus.authenticated;
+    for (final p in [
+      AppPermission.memberView,
+      AppPermission.memberManage,
+      AppPermission.roleView,
+      AppPermission.permissionManage,
+    ]) {
+      f.state.toggleRuntimePermission(p);
+    }
+    final member = f.store.userById('user-b')!.approvedMemberships.single;
+    await f.state.membershipRepository.updatePermissions(
+      churchId: member.church.id,
+      membershipId: member.id,
+      role: MockAppDataStore.memberRole,
+      addedPermissions: {AppPermission.noticeCreate},
+      excludedPermissions: {AppPermission.vodView},
+    );
+    await tester.pumpWidget(
+      AppScope(
+        state: f.state,
+        child: const MaterialApp(home: MembershipAdminScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('회원 관리'));
+    await tester.pumpAndSettle();
+    final own = tester.widget<ListTile>(
+      find.widgetWithText(ListTile, '직원 관리자 (나)'),
+    );
+    expect(own.onTap, isNull);
+    await tester.enterText(find.byType(TextField), 'member@');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('직원 관리자 (나)'), findsNothing);
+    await tester.tap(find.text('일반 성도'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('성도').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('직원').last);
+    await tester.pumpAndSettle();
+    final save = find.text('권한 저장');
+    await tester.scrollUntilVisible(
+      save,
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    final updated = f.store.userById('user-b')!.approvedMemberships.single;
+    expect(updated.roleName, '직원');
+    expect(updated.addedPermissions, contains(AppPermission.noticeCreate));
+    expect(updated.excludedPermissions, contains(AppPermission.vodView));
+    expect(find.textContaining('member@church.app\n직원'), findsOneWidget);
+    expect(f.state.activeMembership?.userId, admin.id);
+  });
+
+  test('홈 새로고침은 로그인 상태에서 변경된 역할과 메뉴 권한을 반영한다', () async {
+    final f = createFixture();
+    await f.state.signIn(loginId: 'member@church.app', password: 'test1234');
+    final member = f.state.activeMembership!;
+    for (final role in [
+      MockAppDataStore.staffRole,
+      MockAppDataStore.memberRole,
+    ]) {
+      await f.state.membershipRepository.updatePermissions(
+        churchId: member.church.id,
+        membershipId: member.id,
+        role: role,
+      );
+      await f.state.refreshHomeAndMembership();
+      expect(f.state.activeMembership?.roleName, role.name);
+      expect(
+        f.state.has(AppPermission.noticeView),
+        role == MockAppDataStore.staffRole,
+      );
+    }
+  });
+
   test('Case 1: 회원가입 후 교회 가입 신청은 pending과 빈 Permission으로 생성된다', () async {
     final fixture = createFixture();
     expect(

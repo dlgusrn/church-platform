@@ -410,3 +410,29 @@ def test_approved_member_role_change_and_restore(
         assert ("notice.view" in current["effective_permissions"]) == can_view_notices
         assert current["effective_permissions"] == saved.json()["effective_permissions"]
     assert current["effective_permissions"] == original["effective_permissions"]
+
+
+def test_approved_directory_search_and_pages(client: TestClient, scenario: Scenario) -> None:
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    base = f"/api/v1/churches/{scenario.church.id}/memberships"
+    url = f"{base}/approved"
+    joined = client.post(base, headers=member).json()["membership_id"]
+    assert [m["user"]["id"] for m in client.get(url, headers=admin).json()] == [scenario.admin.id]
+    assert client.post(
+        f"{base}/{joined}/approve", headers=admin, json={"role_id": scenario.member_role.id}
+    ).status_code == 200
+    assert client.get(url, headers=member).status_code == 403
+    assert client.get(
+        f"/api/v1/churches/{scenario.other_church.id}/memberships/approved", headers=admin
+    ).status_code == 403
+    for term in ("applicant", scenario.applicant.email):
+        rows = client.get(url, headers=admin, params={"q": term}).json()
+        assert len(rows) == 1
+        assert rows[0]["membership_id"] == joined
+        assert rows[0]["role"]["id"] == scenario.member_role.id
+        assert rows[0]["status"] == "approved"
+    assert client.get(url, headers=admin, params={"q": "%"}).json() == []
+    for offset, user in enumerate([scenario.admin, scenario.applicant]):
+        page = client.get(url, headers=admin, params={"offset": offset, "limit": 1}).json()
+        assert [m["user"]["id"] for m in page] == [user.id]

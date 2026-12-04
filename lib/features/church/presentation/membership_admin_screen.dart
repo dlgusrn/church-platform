@@ -1,175 +1,265 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
-import '../../../app/app_state.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/permission/app_role.dart';
 import '../../../core/permission/effective_permission.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../shared/models/user.dart';
 
-class MembershipAdminScreen extends StatefulWidget {
+class MembershipAdminScreen extends StatelessWidget {
   const MembershipAdminScreen({super.key});
+
   @override
-  State<MembershipAdminScreen> createState() => _MembershipAdminScreenState();
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final id = state.activeMembership?.church.id;
+    if (id == null || !state.has(AppPermission.memberView)) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('회원 조회 권한이 없습니다.')),
+      );
+    }
+    return DefaultTabController(
+      key: ValueKey(id),
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('회원 및 가입 승인 관리'),
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: '가입 승인'),
+              Tab(text: '회원 관리'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            _Members(churchId: id, approved: false),
+            _Members(churchId: id, approved: true),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _MembershipAdminScreenState extends State<MembershipAdminScreen> {
-  late Future<List<ChurchMembership>> _pending;
-  bool _initialized = false;
+class _Members extends StatefulWidget {
+  const _Members({required this.churchId, required this.approved});
+  final String churchId;
+  final bool approved;
+
+  @override
+  State<_Members> createState() => _MembersState();
+}
+
+class _MembersState extends State<_Members> {
+  static const _pageSize = 30;
+  final _search = TextEditingController();
+  Timer? _debounce;
+  final _items = <ChurchMembership>[];
+  int _request = 0;
+  bool _loading = false;
+  bool _more = false;
+  bool _editing = false;
+  String? _error;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_initialized) return;
-    _initialized = true;
-    final state = AppScope.of(context);
-    _pending = _load(state);
+    if (_request == 0) _load();
   }
 
-  Future<List<ChurchMembership>> _load(AppState state) async {
-    if (state.has(AppPermission.roleView)) {
-      await state.loadRolesForActiveChurch();
-    }
-    return state.getPendingMemberships();
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
+    super.dispose();
   }
 
-  Future<void> _reload() async {
-    final memberships = await AppScope.of(context).getPendingMemberships();
-    if (!mounted) return;
+  void _filter(String _) {
+    _debounce?.cancel();
+    _request++;
     setState(() {
-      _pending = Future.value(memberships);
+      _items.clear();
+      _loading = true;
+      _error = null;
     });
+    _debounce = Timer(const Duration(milliseconds: 250), _load);
+  }
+
+  Future<void> _load({bool next = false}) async {
+    final state = AppScope.of(context);
+    final request = ++_request;
+    setState(() {
+      _loading = true;
+      _error = null;
+      if (!next) _items.clear();
+    });
+    try {
+      final items = widget.approved
+          ? await state.membershipRepository.getApprovedMemberships(
+              churchId: widget.churchId,
+              query: _search.text.trim(),
+              offset: _items.length,
+              limit: _pageSize + 1,
+            )
+          : await state.getPendingMemberships();
+      if (!mounted || request != _request) return;
+      _more = widget.approved && items.length > _pageSize;
+      _items.addAll(widget.approved ? items.take(_pageSize) : items);
+    } catch (_) {
+      if (mounted && request == _request) _error = '회원 목록을 불러오지 못했습니다.';
+    } finally {
+      if (mounted && request == _request) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _manage(ChurchMembership member) async {
+    final state = AppScope.of(context);
+    setState(() => _editing = true);
+    try {
+      if (state.has(AppPermission.roleView))
+        await state.loadRolesForActiveChurch();
+      if (!mounted) return;
+      if (member.isApproved) {
+        final permissions = await state.membershipRepository.getPermissions(
+          member.id,
+        );
+        member = member.copyWith(
+          addedPermissions: permissions.grantedPermissions,
+          excludedPermissions: permissions.deniedPermissions,
+        );
+      }
+      if (!mounted || state.activeMembership?.church.id != widget.churchId)
+        return;
+      state.membershipError = null;
+      final saved = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.white,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        builder: (_) => _MembershipManagementSheet(membership: member),
+      );
+      if (mounted && saved == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              member.isApproved ? '회원 역할과 권한을 저장했습니다.' : '가입 요청을 처리했습니다.',
+            ),
+          ),
+        );
+        await _load();
+      }
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('회원 정보를 불러오지 못했습니다. 다시 시도해주세요.')),
+        );
+    } finally {
+      if (mounted) setState(() => _editing = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('가입 승인 관리')),
-      body: FutureBuilder<List<ChurchMembership>>(
-        future: _pending,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  state.membershipError ?? '가입 요청을 불러오지 못했습니다.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppColors.danger),
-                ),
+    final editable = widget.approved
+        ? state.has(AppPermission.permissionManage) &&
+              state.has(AppPermission.roleView)
+        : state.has(AppPermission.memberManage);
+    return Column(
+      children: [
+        if (widget.approved)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: TextField(
+              controller: _search,
+              maxLength: 150,
+              onChanged: _filter,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: '이름, 이메일, 휴대전화 검색',
+                counterText: '',
               ),
-            );
-          }
-          if (!snapshot.hasData)
-            return const Center(child: CircularProgressIndicator());
-          final memberships = snapshot.data!;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.pageHorizontal,
-              AppSpacing.md,
-              AppSpacing.pageHorizontal,
-              32,
             ),
-            children: [
-              Text('신규 가입 요청', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 14),
-              if (memberships.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Text(
-                      '승인 대기 중인 가입 요청이 없습니다.',
-                      style: TextStyle(color: AppColors.textSecondary),
-                    ),
-                  ),
-                ),
-              ...memberships.map(
-                (membership) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: FutureBuilder<AppUser?>(
-                        future: state.userForMembership(membership),
-                        builder: (context, userSnapshot) => Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              membership.applicantName ??
-                                  userSnapshot.data?.name ??
-                                  '가입자',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(membership.church.name),
-                            const SizedBox(height: 4),
-                            Text(
-                              _date(membership.requestedAt),
-                              style: Theme.of(context).textTheme.bodyMedium,
-                            ),
-                            const SizedBox(height: 16),
-                            if (state.has(AppPermission.memberManage))
-                              OutlinedButton(
-                                onPressed: () async {
-                                  await _showManagement(context, membership);
-                                  await _reload();
-                                },
-                                child: const Text('관리'),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+          ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.pageHorizontal,
+                12,
+                AppSpacing.pageHorizontal,
+                32,
               ),
-              if (kDebugMode &&
-                  state.has(AppPermission.permissionManage) &&
-                  state.activeMembership != null) ...[
-                const SizedBox(height: 18),
-                Text(
-                  'Permission 관리 테스트',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 10),
-                Card(
+              itemCount: _items.length + 1,
+              itemBuilder: (context, index) {
+                if (index == _items.length) {
+                  if (_loading)
+                    return const Center(child: CircularProgressIndicator());
+                  if (_error != null)
+                    return TextButton(
+                      onPressed: () => _load(next: _items.isNotEmpty),
+                      child: Text('$_error 다시 시도'),
+                    );
+                  if (_more)
+                    return TextButton(
+                      onPressed: () => _load(next: true),
+                      child: const Text('회원 더 보기'),
+                    );
+                  if (_items.isEmpty)
+                    return Center(
+                      child: Text(
+                        !widget.approved
+                            ? '승인 대기 중인 가입 요청이 없습니다.'
+                            : _search.text.trim().isEmpty
+                            ? '승인된 회원이 없습니다.'
+                            : '검색 결과가 없습니다.',
+                      ),
+                    );
+                  return const SizedBox.shrink();
+                }
+                final m = _items[index];
+                final self = m.userId == state.currentUser?.id;
+                final canEdit = editable && !self;
+                final date = m.requestedAt
+                    .toLocal()
+                    .toString()
+                    .split(' ')
+                    .first;
+                return Card(
                   child: ListTile(
-                    contentPadding: const EdgeInsets.all(16),
-                    title: Text(state.activeMembership!.church.name),
-                    subtitle: const Text(
-                      '현재 Active Membership의 Role/Override 수정',
+                    title: Text(
+                      '${m.applicantName ?? "회원"}${self ? " (나)" : ""}',
                     ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () =>
-                        _showManagement(context, state.activeMembership!),
+                    subtitle: Text(
+                      [
+                        if (m.applicantLoginId?.isNotEmpty == true)
+                          m.applicantLoginId!,
+                        if (widget.approved)
+                          (m.role?.name ?? '역할 미지정')
+                        else
+                          '가입 신청 $date',
+                      ].join('\n'),
+                    ),
+                    trailing: canEdit ? const Icon(Icons.chevron_right) : null,
+                    onTap: canEdit && !_editing ? () => _manage(m) : null,
                   ),
-                ),
-              ],
-            ],
-          );
-        },
-      ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
-
-  String _date(DateTime date) =>
-      '${date.year}.${date.month.toString().padLeft(2, '0')}.${date.day.toString().padLeft(2, '0')}';
-
-  Future<void> _showManagement(
-    BuildContext context,
-    ChurchMembership membership,
-  ) => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.white,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
-    builder: (_) => _MembershipManagementSheet(membership: membership),
-  );
 }
 
 class _MembershipManagementSheet extends StatefulWidget {
@@ -197,7 +287,11 @@ class _MembershipManagementSheetState
       _role = roles
           .where((role) => role.id == widget.membership.role?.id)
           .firstOrNull;
-      _role ??= roles.first;
+      if (!widget.membership.isApproved) {
+        _role ??= roles
+            .where((r) => r.code == 'member' || r.id == 'member')
+            .firstOrNull;
+      }
       _added.addAll(widget.membership.addedPermissions);
       _excluded.addAll(widget.membership.excludedPermissions);
     }
@@ -234,33 +328,31 @@ class _MembershipManagementSheetState
               ),
               const SizedBox(height: 20),
               Text(
-                '${widget.membership.church.name} 가입 관리',
+                '${widget.membership.applicantName ?? widget.membership.church.name} · ${widget.membership.isApproved ? '역할 및 권한' : '가입 관리'}',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 22),
               DropdownButtonFormField<AppRole>(
                 initialValue: _role,
-                decoration: const InputDecoration(labelText: 'Role'),
+                decoration: const InputDecoration(labelText: '역할'),
                 items: [
                   for (final role in roles)
                     DropdownMenuItem(value: role, child: Text(role.name)),
                 ],
-                onChanged: (role) => setState(() {
-                  _role = role;
-                  _added.clear();
-                  _excluded.clear();
-                }),
+                onChanged: _submitting
+                    ? null
+                    : (role) => setState(() => _role = role),
               ),
               const SizedBox(height: 20),
               _PermissionCodes(
-                title: 'Role 기본 Permission',
+                title: '역할 기본 권한',
                 permissions: _role?.defaultPermissions ?? const {},
               ),
               const SizedBox(height: 12),
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 title: const Text(
-                  '사용자 추가 Permission',
+                  '개인별 추가 권한',
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text('${_added.length}개 선택'),
@@ -269,21 +361,25 @@ class _MembershipManagementSheetState
                     spacing: 6,
                     runSpacing: 4,
                     children: [
-                      for (final permission in AppPermission.values)
+                      for (final permission in AppPermission.values.where(
+                        (p) => p != AppPermission.liveAccess,
+                      ))
                         FilterChip(
                           label: Text(
-                            permission.code,
+                            permission.label,
                             style: const TextStyle(fontSize: 11),
                           ),
                           selected: _added.contains(permission),
-                          onSelected: (selected) => setState(() {
-                            if (selected) {
-                              _added.add(permission);
-                              _excluded.remove(permission);
-                            } else {
-                              _added.remove(permission);
-                            }
-                          }),
+                          onSelected: _submitting
+                              ? null
+                              : (selected) => setState(() {
+                                  if (selected) {
+                                    _added.add(permission);
+                                    _excluded.remove(permission);
+                                  } else {
+                                    _added.remove(permission);
+                                  }
+                                }),
                         ),
                     ],
                   ),
@@ -292,7 +388,7 @@ class _MembershipManagementSheetState
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 title: const Text(
-                  '사용자 제외 Permission',
+                  '개인별 제외 권한',
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text('${_excluded.length}개 선택'),
@@ -301,21 +397,25 @@ class _MembershipManagementSheetState
                     spacing: 6,
                     runSpacing: 4,
                     children: [
-                      for (final permission in AppPermission.values)
+                      for (final permission in AppPermission.values.where(
+                        (p) => p != AppPermission.liveAccess,
+                      ))
                         FilterChip(
                           label: Text(
-                            permission.code,
+                            permission.label,
                             style: const TextStyle(fontSize: 11),
                           ),
                           selected: _excluded.contains(permission),
-                          onSelected: (selected) => setState(() {
-                            if (selected) {
-                              _excluded.add(permission);
-                              _added.remove(permission);
-                            } else {
-                              _excluded.remove(permission);
-                            }
-                          }),
+                          onSelected: _submitting
+                              ? null
+                              : (selected) => setState(() {
+                                  if (selected) {
+                                    _excluded.add(permission);
+                                    _added.remove(permission);
+                                  } else {
+                                    _excluded.remove(permission);
+                                  }
+                                }),
                         ),
                     ],
                   ),
@@ -323,7 +423,7 @@ class _MembershipManagementSheetState
               ),
               const SizedBox(height: 12),
               _PermissionCodes(
-                title: '최종 Effective Permission',
+                title: '최종 적용 권한',
                 permissions: effective.toSet(),
               ),
               const SizedBox(height: 24),
@@ -351,7 +451,7 @@ class _MembershipManagementSheetState
                                 );
                           if (!context.mounted) return;
                           if (success) {
-                            Navigator.of(context).pop();
+                            Navigator.of(context).pop(true);
                           } else {
                             setState(() => _submitting = false);
                           }
@@ -373,7 +473,7 @@ class _MembershipManagementSheetState
                           );
                           if (!context.mounted) return;
                           if (success) {
-                            Navigator.of(context).pop();
+                            Navigator.of(context).pop(true);
                           } else {
                             setState(() => _submitting = false);
                           }
@@ -408,8 +508,9 @@ class _PermissionCodes extends StatelessWidget {
   final Set<AppPermission> permissions;
   @override
   Widget build(BuildContext context) {
-    final sorted = permissions.toList()
-      ..sort((a, b) => a.code.compareTo(b.code));
+    final sorted =
+        permissions.where((p) => p != AppPermission.liveAccess).toList()
+          ..sort((a, b) => a.code.compareTo(b.code));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -425,7 +526,7 @@ class _PermissionCodes extends StatelessWidget {
               for (final permission in sorted)
                 Chip(
                   label: Text(
-                    permission.code,
+                    permission.label,
                     style: const TextStyle(fontSize: 11),
                   ),
                   side: BorderSide.none,

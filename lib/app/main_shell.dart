@@ -53,7 +53,7 @@ class _MainShellState extends State<MainShell> {
               selectedIndex: selectedIndex,
               onDestinationSelected: (index) {
                 setState(() => _selected = destinations[index].key);
-                if (_selected == AppDestinationKey.home) state.reloadHome();
+                if (_selected == AppDestinationKey.home) state.refreshHomeAndMembership();
               },
               destinations: [
                 for (final item in destinations)

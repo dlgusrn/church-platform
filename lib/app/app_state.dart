@@ -352,6 +352,38 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
 
   Future<void> refreshLive() => home.refreshLive(this);
 
+  Future<void> refreshHomeAndMembership() async {
+    final previous = activeMembership;
+    final userId = currentUser?.id;
+    if (previous == null || userId == null) return reloadHome();
+    final generation = _homeLoadGeneration;
+    AppUser? updated;
+    try {
+      updated = await authRepository.getUser(userId);
+    } catch (_) {
+      // Home sections can still refresh independently.
+    }
+    if (generation != _homeLoadGeneration || currentUser?.id != userId ||
+        activeMembership?.id != previous.id) return;
+    if (updated != null) {
+      final next = updated.approvedMemberships.where((m) => m.id == previous.id).firstOrNull;
+      if (next == null) {
+        currentUser = updated;
+        _clearChurchContext();
+        await _routeAuthenticatedUser(updated);
+        notifyListeners();
+        return;
+      }
+      if (next.role?.id != previous.role?.id || next.role?.name != previous.role?.name ||
+          !setEquals(next.effectivePermissions, previous.effectivePermissions)) {
+        currentUser = updated;
+        await activateChurch(next);
+        return;
+      }
+    }
+    await reloadHome();
+  }
+
   Future<void> reloadHome() async {
     final membership = currentChurchMembership;
     if (membership != null) await _loadHome(membership);
@@ -476,6 +508,7 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
         addedPermissions: addedPermissions,
         excludedPermissions: excludedPermissions,
       );
+      if (membership.userId != currentUser?.id) return true;
       await refreshCurrentUser();
       final refreshed = currentUser?.memberships
           .where((item) => item.id == membership.id)

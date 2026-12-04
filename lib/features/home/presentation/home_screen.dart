@@ -35,7 +35,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (foreground && mounted) AppScope.of(context).reloadHome();
+    if (foreground && mounted) AppScope.of(context).refreshHomeAndMembership();
   }
 
   @override
@@ -54,7 +54,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
-          onRefresh: state.reloadHome,
+          onRefresh: state.refreshHomeAndMembership,
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
             slivers: [

@@ -39,6 +39,11 @@ class PendingMembershipResponse(BaseModel):
     requested_at: datetime
 
 
+class ApprovedMembershipResponse(PendingMembershipResponse):
+    role: RoleSummary | None
+    approved_at: datetime | None
+
+
 class PermissionBreakdownResponse(BaseModel):
     role_permissions: list[str]
     granted_permissions: list[str]

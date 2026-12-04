@@ -1,4 +1,4 @@
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 
 from app.dependencies.auth import CurrentUser, DatabaseSession
 from app.dependencies.permissions import (
@@ -9,6 +9,7 @@ from app.dependencies.permissions import (
 )
 from app.schemas.church import ChurchResponse
 from app.schemas.membership import (
+    ApprovedMembershipResponse,
     MembershipManagementResponse,
     MembershipPermissionUpdateRequest,
     MembershipResponse,
@@ -37,6 +38,18 @@ def request_membership(
     session: DatabaseSession,
 ) -> MembershipResponse:
     return MembershipService(session).request_membership(current_user.id, church_id)
+
+
+@router.get("/{church_id}/memberships/approved")
+def list_approved_memberships(
+    church_id: int,
+    _permission: MemberViewPermission,
+    session: DatabaseSession,
+    q: str = Query("", max_length=150),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(30, ge=1, le=100),
+) -> list[ApprovedMembershipResponse]:
+    return MembershipService(session).list_approved(church_id, q, offset, limit)
 
 
 @router.get(

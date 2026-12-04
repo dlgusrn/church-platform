@@ -28,7 +28,7 @@ class MoreScreen extends StatelessWidget {
     final permissions = state.effectivePermissions.toList()
       ..sort((a, b) => a.code.compareTo(b.code));
     final hasManagement = state.hasAny({
-      AppPermission.memberManage,
+      AppPermission.memberView,
       AppPermission.scheduleManage,
       AppPermission.liveManage,
       AppPermission.popupNoticeManage,
@@ -99,7 +99,7 @@ class MoreScreen extends StatelessWidget {
               title: '교회 관리',
               child: _MoreMenuGroup(
                 children: [
-                  if (state.has(AppPermission.memberManage))
+                  if (state.has(AppPermission.memberView))
                     _MoreMenuItem(
                       icon: Icons.people_outline_rounded,
                       title: '회원 및 가입 승인 관리',

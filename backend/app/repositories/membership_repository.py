@@ -1,10 +1,11 @@
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.enums import MembershipStatus
 from app.models.membership import ChurchMembership
 from app.models.permission_override import MembershipPermissionOverride
 from app.models.role import Role
+from app.models.user import User
 
 
 def membership_load_options() -> tuple[object, ...]:
@@ -53,6 +54,31 @@ class MembershipRepository:
                 .order_by(ChurchMembership.church_id, ChurchMembership.id)
             ).all()
         )
+
+    def list_approved(
+        self, church_id: int, query: str, offset: int, limit: int
+    ) -> list[ChurchMembership]:
+        statement = (
+            select(ChurchMembership)
+            .join(ChurchMembership.user)
+            .where(
+                ChurchMembership.church_id == church_id,
+                ChurchMembership.status == MembershipStatus.APPROVED,
+            )
+            .options(
+                selectinload(ChurchMembership.user),
+                selectinload(ChurchMembership.church),
+                selectinload(ChurchMembership.role),
+            )
+            .order_by(User.name, ChurchMembership.id)
+        )
+        if term := query.strip():
+            statement = statement.where(or_(
+                User.name.icontains(term, autoescape=True),
+                User.email.icontains(term, autoescape=True),
+                User.phone.contains(term, autoescape=True),
+            ))
+        return list(self.session.scalars(statement.offset(offset).limit(limit)))
 
     def list_pending(self, church_id: int) -> list[ChurchMembership]:
         return list(

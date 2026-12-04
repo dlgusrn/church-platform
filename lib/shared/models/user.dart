@@ -49,6 +49,8 @@ class ChurchMembership {
   }
 
   ChurchMembership copyWith({
+    String? applicantName,
+    String? applicantLoginId,
     MembershipStatus? status,
     AppRole? role,
     Set<AppPermission>? addedPermissions,
@@ -66,8 +68,8 @@ class ChurchMembership {
     resolvedPermissions: resolvedPermissions ?? this.resolvedPermissions,
     requestedAt: requestedAt,
     approvedAt: approvedAt ?? this.approvedAt,
-    applicantName: applicantName,
-    applicantLoginId: applicantLoginId,
+    applicantName: applicantName ?? this.applicantName,
+    applicantLoginId: applicantLoginId ?? this.applicantLoginId,
   );
 }
 
