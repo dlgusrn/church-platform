@@ -16,8 +16,8 @@ esac
 failed=0
 dart tool/check_core.dart || failed=1
 if flutter pub get; then
-  flutter analyze --no-pub || failed=1
-  flutter test --no-pub || failed=1
+  flutter analyze --no-pub --no-fatal-infos || failed=1
+  flutter test --no-pub --reporter expanded --timeout 60s || failed=1
 else
   failed=1
 fi

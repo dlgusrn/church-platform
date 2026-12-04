@@ -142,11 +142,16 @@ void main() {
     tester,
   ) async {
     final fixture = createFixture();
-    await fixture.state.register(
-      name: '승인 화면 테스트',
-      loginId: 'approval-screen@test.app',
-      password: '123456',
+    // Registration uses a real delay in the mock. Finish setup outside the
+    // widget clock so the test does not depend on the simulated latency.
+    final registered = await tester.runAsync(
+      () => fixture.state.register(
+        name: '승인 화면 테스트',
+        loginId: 'approval-screen@test.app',
+        password: '123456',
+      ),
     );
+    expect(registered, isTrue);
     final pending = await fixture.state.requestJoin(
       fixture.state.churches.first,
       onboarding: true,
@@ -175,7 +180,7 @@ void main() {
     expect(find.text('홈'), findsOneWidget);
     expect(find.text('영상'), findsOneWidget);
     expect(find.text('더보기'), findsOneWidget);
-  });
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   test('거절된 pending 회원은 가입 현황 화면으로 이동한다', () async {
     final fixture = createFixture();

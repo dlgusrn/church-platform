@@ -94,10 +94,10 @@ void main() {
     final b = user.approvedMemberships.last;
     final aRequest = repo.expect('sky-gate');
     final activateA = app.activateChurch(a);
-    await aRequest.started;
+    await aRequest.started.future.timeout(const Duration(seconds: 5));
     final bRequest = repo.expect('bethel');
     final activateB = app.activateChurch(b);
-    await bRequest.started;
+    await bRequest.started.future.timeout(const Duration(seconds: 5));
     aRequest.complete(_popup('sky-gate', 'a'));
     bRequest.complete(_popup('bethel', 'b'));
     await Future.wait([activateA, activateB]);
