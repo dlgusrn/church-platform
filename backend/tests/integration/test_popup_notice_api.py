@@ -137,6 +137,8 @@ def test_deny_override_and_image_lifecycle(
     uploaded = client.put(f"{url}/image", headers=scenario.headers(scenario.admin), files={"image": ("../../evil.png", image, "image/jpeg")})
     assert uploaded.status_code == 200, uploaded.text
     assert uploaded.json()["image"]["content_type"] == "image/png"
+    assert client.get(f"{url}/image", headers=scenario.headers(scenario.member)).status_code == 403
+    assert client.patch(f"{url}/active", headers=scenario.headers(scenario.admin), json={"is_active": True}).status_code == 200
     fetched = client.get(f"{url}/image", headers=scenario.headers(scenario.member))
     assert fetched.status_code == 200 and fetched.headers["content-type"].startswith("image/png")
     replaced = client.put(f"{url}/image", headers=scenario.headers(scenario.admin), files={"image": ("next.png", _png(), "image/png")})
@@ -213,3 +215,69 @@ def _png() -> bytes:
     buffer = BytesIO()
     image.save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+def test_notice_audiences_and_popup_windows(client, scenario, mysql_session):
+    a, b = scenario.church, scenario.other_church
+    headers = scenario.headers(scenario.admin)
+    now = datetime.now(UTC)
+    role = mysql_session.scalar(select(Role).where(Role.code == "admin", Role.church_id.is_(None)))
+
+    def join(church):
+        mysql_session.add(ChurchMembership(
+            user_id=scenario.admin.id, church_id=church.id, role_id=role.id,
+            status=MembershipStatus.APPROVED, requested_at=now, approved_at=now,
+        ))
+        mysql_session.commit()
+        return f"/api/v1/churches/{church.id}"
+
+    root = f"/api/v1/churches/{a.id}"
+    other = join(b)
+    public = {"all_churches": True}
+    selected = {"church_ids": [b.id]}
+    url = root + "/notices"
+    post = client.post(url, headers=headers, json={"title": "공유", "content": "본문", "audience": selected})
+    assert post.status_code == 201, post.text
+    nid = post.json()["id"]
+    assert not client.get(url, headers=headers).json()
+    assert client.get(url + "?include_owned=true", headers=headers).json()[0]["id"] == nid
+    assert client.get(other + "/notices", headers=headers).json()[0]["id"] == nid
+    assert client.delete(other + f"/notices/{nid}", headers=headers).status_code == 404
+    assert client.patch(f"{url}/{nid}", headers=headers, json={"audience": public}).status_code == 200
+    assert client.post(url, headers=headers, json={"title": "기간", "content": "본문", "starts_at": now.isoformat()}).status_code == 422
+    popup = create(client, scenario, now, now + timedelta(hours=1), audience=public, is_active=True)
+    late = Church(name="새 교회", code=uuid4().hex)
+    mysql_session.add(late)
+    mysql_session.flush()
+    new = join(late)
+    assert client.get(new + "/notices", headers=headers).json()[0]["id"] == nid
+    path = root + f"/popup-notices/{popup['id']}"
+    assert client.put(path + "/image", headers=headers, files={"image": ("a.png", _png(), "image/png")}).status_code == 200
+    current = client.get(new + "/popup-notices/current", headers=headers).json()
+    assert current["church_id"] == late.id
+    assert client.get(current["image"]["url"], headers=headers).content == _png()
+    payload = body(now, now + timedelta(minutes=20), is_active=True)
+    assert client.post(other + "/popup-notices", headers=headers, json=payload).status_code == 409
+    assert client.patch(path, headers=headers, json={"audience": {"church_ids": [a.id, late.id]}}).status_code == 200
+    assert client.get(other + "/popup-notices/current", headers=headers).json() is None
+    assert client.post(other + "/popup-notices", headers=headers, json=payload).status_code == 201
+    assert client.patch(path, headers=headers, json={"audience": public}).status_code == 409
+    assert client.get(new + "/popup-notices/current", headers=headers).json()["id"] == popup["id"]
+
+
+def test_cross_church_requires_management(client, scenario, mysql_session):
+    church = scenario.church
+    membership = mysql_session.scalar(select(ChurchMembership).where(
+        ChurchMembership.user_id == scenario.admin.id, ChurchMembership.church_id == church.id))
+    permission = mysql_session.scalar(select(Permission).where(Permission.code == "church.manage"))
+    mysql_session.add(MembershipPermissionOverride(
+        membership_id=membership.id, permission_id=permission.id, effect=PermissionEffect.DENY))
+    mysql_session.commit()
+    headers = scenario.headers(scenario.admin)
+    url = f"/api/v1/churches/{church.id}/notices"
+    payload = {"title": "교회", "content": "내용"}
+    assert client.post(url, headers=headers, json=payload).status_code == 201
+    assert client.post(url, headers=headers, json={**payload, "audience": {"all_churches": True}}).status_code == 403
+    now = datetime.now(UTC)
+    assert client.post(f"/api/v1/churches/{church.id}/popup-notices", headers=headers,
+        json=body(now, now + timedelta(days=1), audience={"church_ids": [scenario.other_church.id]})).status_code == 403

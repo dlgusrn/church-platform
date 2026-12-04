@@ -18,6 +18,8 @@ EXPECTED_TABLES = {
     "refresh_tokens",
     "worship_schedules",
     "live_broadcasts",
+    "notices_targets",
+    "popup_notices_targets",
     "notices",
     "popup_notices",
     "video_categories",
@@ -36,6 +38,8 @@ EXPECTED_UNIQUE_COLUMNS = {
 }
 
 EXPECTED_FOREIGN_KEYS = {
+    "notices_targets": {("notice_id", "notices"), ("church_id", "churches")},
+    "popup_notices_targets": {("notice_id", "popup_notices"), ("church_id", "churches")},
     "roles": {("church_id", "churches")},
     "church_memberships": {
         ("user_id", "users"),

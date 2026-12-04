@@ -17,6 +17,7 @@ class NoticesScreen extends StatefulWidget {
 
 class _NoticesScreenState extends State<NoticesScreen> {
   int revision = 0;
+  bool includeOwned = false;
 
   void _reload() {
     if (mounted) setState(() => revision++);
@@ -32,7 +33,8 @@ class _NoticesScreenState extends State<NoticesScreen> {
   Future<void> _openDetail(Notice notice) async {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => NoticeDetailScreen(noticeId: notice.id, onUpdated: _reload),
+        builder: (_) =>
+            NoticeDetailScreen(noticeId: notice.id, onUpdated: _reload),
       ),
     );
     if (changed == true) _reload();
@@ -41,10 +43,20 @@ class _NoticesScreenState extends State<NoticesScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    final repository = state.noticeRepository;
+    final canManage = state.has(AppPermission.churchManage);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('공지사항'),
+        title: Text(includeOwned && canManage ? '공지 관리' : '공지사항'),
         actions: [
+          if (canManage)
+            IconButton(
+              tooltip: includeOwned ? '노출 중인 공지만 보기' : '다른 교회에만 게시한 공지도 관리',
+              icon: Icon(
+                includeOwned ? Icons.folder_open : Icons.folder_outlined,
+              ),
+              onPressed: () => setState(() => includeOwned = !includeOwned),
+            ),
           if (state.has(AppPermission.noticeCreate))
             IconButton(
               tooltip: '공지 작성',
@@ -55,16 +67,32 @@ class _NoticesScreenState extends State<NoticesScreen> {
       ),
       body: PagedList<Notice>(
         itemId: (item) => item.id,
-        key: ValueKey((state.activeMembership?.id, revision)),
+        key: ValueKey((
+          state.activeMembership?.id,
+          revision,
+          includeOwned && canManage,
+        )),
         fetch: (offset, limit) => state.has(AppPermission.noticeView)
-            ? state.noticeRepository.page(state.activeMembership!.church.id,
-                offset: offset, limit: limit)
+            ? includeOwned && canManage && repository is ManagedNoticeRepository
+                  ? repository.managedPage(
+                      state.activeMembership!.church.id,
+                      offset: offset,
+                      limit: limit,
+                    )
+                  : repository.page(
+                      state.activeMembership!.church.id,
+                      offset: offset,
+                      limit: limit,
+                    )
             : Future.value(const <Notice>[]),
         empty: const _NoticeListEmpty(),
         errorMessage: '공지사항을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.',
         item: (notice) => Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-          child: _NoticeListItem(notice: notice, onTap: () => _openDetail(notice)),
+          child: _NoticeListItem(
+            notice: notice,
+            onTap: () => _openDetail(notice),
+          ),
         ),
       ),
     );
@@ -114,6 +142,9 @@ class _NoticeListItem extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm),
               ],
               Flexible(child: Text(notice.listDate)),
+              if (notice.audience != null &&
+                  !notice.audience!.isLocal(notice.churchId))
+                Text(' · ${notice.audience!.label(notice.churchId)}'),
             ],
           ),
         ),

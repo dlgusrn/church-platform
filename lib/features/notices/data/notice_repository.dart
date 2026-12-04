@@ -20,15 +20,31 @@ class NoticeDataException implements Exception {
 }
 
 abstract interface class PagedNoticeRepository implements NoticeRepository {
-  Future<List<Notice>> fetchPage(String churchId, {required int offset, required int limit});
+  Future<List<Notice>> fetchPage(
+    String churchId, {
+    required int offset,
+    required int limit,
+  });
 }
 
 extension NoticePages on NoticeRepository {
-  Future<List<Notice>> page(String churchId, {required int offset, required int limit}) async {
+  Future<List<Notice>> page(
+    String churchId, {
+    required int offset,
+    required int limit,
+  }) async {
     final repository = this;
     if (repository is PagedNoticeRepository) {
       return repository.fetchPage(churchId, offset: offset, limit: limit);
     }
     return (await listNotices(churchId)).skip(offset).take(limit).toList();
   }
+}
+
+abstract interface class ManagedNoticeRepository implements NoticeRepository {
+  Future<List<Notice>> managedPage(
+    String churchId, {
+    required int offset,
+    required int limit,
+  });
 }

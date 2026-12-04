@@ -9,7 +9,7 @@ from app.repositories.notice_repository import NoticeRepository
 
 def test_pinned_order_and_page_boundaries() -> None:
     engine = create_engine("sqlite+pysqlite:///:memory:")
-    Notice.__table__.create(engine)
+    Notice.metadata.create_all(engine)
     with Session(engine) as session:
         for identifier in range(1, 26):
             session.add(Notice(

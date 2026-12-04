@@ -21,11 +21,42 @@ import 'package:church_app/features/popup_notices/data/popup_suppression_store.d
 import 'package:church_app/features/popup_notices/domain/popup_notice_models.dart';
 import 'package:church_app/features/popup_notices/presentation/popup_notice_admin_screen.dart';
 import 'package:church_app/features/popup_notices/presentation/popup_notice_host.dart';
+import 'package:church_app/shared/widgets/notice_audience_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('노출 대상을 검색해 복수 교회를 선택하고 전체로 변경한다', (tester) async {
+    final app = _state(_PopupRepo(), PopupSuppressionStore());
+    final churches = await app.churchRepository.getChurches();
+    final other = churches.last;
+    Set<String>? result;
+    await tester.pumpWidget(AppScope(
+      state: app,
+      child: MaterialApp(home: Scaffold(body: NoticeAudienceField(
+        selected: {churches.first.id},
+        onChanged: (ids) => result = ids,
+      ))),
+    ));
+    await tester.tap(find.text('노출 대상'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), other.name);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckboxListTile, other.name));
+    await tester.pump();
+    await tester.tap(find.text('적용'));
+    await tester.pumpAndSettle();
+    expect(result, {churches.first.id, other.id});
+    await tester.tap(find.text('노출 대상'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('전체 교회'));
+    await tester.pump();
+    await tester.tap(find.text('적용'));
+    await tester.pumpAndSettle();
+    expect(result, isEmpty);
+  });
+
   testWidgets('팝업공지 내용 안내와 입력이 첫 줄에서 시작한다', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: PopupNoticeEditorScreen()));
     final field = find.widgetWithText(TextField, '내용');

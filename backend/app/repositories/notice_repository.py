@@ -8,11 +8,11 @@ class NoticeRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
 
-    def list_for_church(self, church_id: int, *, offset: int = 0, limit: int | None = None) -> list[Notice]:
+    def list_for_church(self, church_id: int, *, include_owned: bool = False, offset: int = 0, limit: int | None = None) -> list[Notice]:
         return list(
             self.session.scalars(
                 select(Notice)
-                .where(Notice.church_id == church_id)
+                .where(Notice.visible_in([church_id]) | ((Notice.church_id == church_id) if include_owned else False))
                 .order_by(
                     Notice.is_pinned.desc(),
                     Notice.published_at.desc(),
@@ -22,6 +22,9 @@ class NoticeRepository:
                 .limit(limit)
             ).all()
         )
+
+    def visible(self, notice_id: int, church_id: int) -> Notice | None:
+        return self.session.scalar(select(Notice).where(Notice.id == notice_id, Notice.visible_in([church_id])))
 
     def get_for_church(
         self, notice_id: int, church_id: int, *, for_update: bool = False

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.models.notice_audience import AudienceMixin
 from app.models.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
@@ -11,7 +12,7 @@ if TYPE_CHECKING:
     from app.models.membership import ChurchMembership
 
 
-class PopupNotice(TimestampMixin, Base):
+class PopupNotice(AudienceMixin, TimestampMixin, Base):
     __tablename__ = "popup_notices"
     __table_args__ = (
         CheckConstraint("starts_at < ends_at", name="starts_before_ends"),

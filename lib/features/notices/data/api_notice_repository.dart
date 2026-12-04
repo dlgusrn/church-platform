@@ -1,18 +1,32 @@
+import '../../../shared/models/notice_audience.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_model_mapper.dart';
 import '../domain/notice_models.dart';
 import 'notice_repository.dart';
 
-class ApiNoticeRepository implements PagedNoticeRepository {
+class ApiNoticeRepository
+    implements PagedNoticeRepository, ManagedNoticeRepository {
+  @override
+  Future<List<Notice>> managedPage(
+    String churchId, {
+    required int offset,
+    required int limit,
+  }) => fetchPage(churchId, offset: offset, limit: limit, includeOwned: true);
+
   ApiNoticeRepository(this.client);
   final ApiClient client;
 
   @override
-  Future<List<Notice>> fetchPage(String churchId, {required int offset, required int limit}) async {
-    final path = '/api/v1/churches/$churchId/notices?offset=$offset&limit=$limit';
+  Future<List<Notice>> fetchPage(
+    String churchId, {
+    required int offset,
+    required int limit,
+    bool includeOwned = false,
+  }) async {
+    final path =
+        '/api/v1/churches/$churchId/notices?offset=$offset&limit=$limit${includeOwned ? '&include_owned=true' : ''}';
     return (await client.get(path) as List).map(_notice).toList();
   }
-
 
   @override
   Future<List<Notice>> listNotices(String churchId) async {
@@ -61,6 +75,7 @@ class ApiNoticeRepository implements PagedNoticeRepository {
   }
 
   static Map<String, dynamic> _body(NoticeDraft draft) => {
+    if (draft.audience != null) 'audience': draft.audience!.toJson(),
     'title': draft.title,
     'content': draft.content,
     'is_pinned': draft.isPinned,
@@ -68,6 +83,7 @@ class ApiNoticeRepository implements PagedNoticeRepository {
   static Notice _notice(dynamic json) {
     final map = ApiModelMapper.asMap(json);
     return Notice(
+      audience: NoticeAudience.parse(map['audience']),
       id: '${map['id']}',
       churchId: '${map['church_id']}',
       title: map['title'] as String,

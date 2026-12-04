@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.models.notice_audience import AudienceMixin
 from app.models.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
@@ -11,7 +12,7 @@ if TYPE_CHECKING:
     from app.models.membership import ChurchMembership
 
 
-class Notice(TimestampMixin, Base):
+class Notice(AudienceMixin, TimestampMixin, Base):
     __tablename__ = "notices"
     __table_args__ = (
         Index("ix_notices_church_pinned_published", "church_id", "is_pinned", "published_at"),

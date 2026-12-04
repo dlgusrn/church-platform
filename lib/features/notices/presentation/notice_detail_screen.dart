@@ -78,17 +78,19 @@ class _NoticeDetailScreenState extends State<NoticeDetailScreen> {
       future: _notice,
       builder: (context, snapshot) {
         final notice = snapshot.data;
+        final canEdit = notice != null && notice.churchId == state.activeMembership?.church.id &&
+            (notice.audience == null || notice.audience!.isLocal(notice.churchId) || state.has(AppPermission.churchManage));
         return Scaffold(
           appBar: AppBar(
             title: const Text('공지사항'),
             actions: [
-              if (notice != null && state.has(AppPermission.noticeUpdate))
+              if (canEdit && state.has(AppPermission.noticeUpdate))
                 IconButton(
                   tooltip: '공지 수정',
                   onPressed: () => _edit(notice),
                   icon: const Icon(Icons.edit_outlined),
                 ),
-              if (notice != null && state.has(AppPermission.noticeDelete))
+              if (canEdit && state.has(AppPermission.noticeDelete))
                 IconButton(
                   tooltip: '공지 삭제',
                   onPressed: _deleting ? null : _delete,
