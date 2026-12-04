@@ -430,8 +430,28 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
     if (membership != null) await _loadHome(membership);
   }
 
+  Future<void> refreshChurchSelection() async {
+    final user = currentUser;
+    if (user == null) return;
+    final updated = await authRepository.getUser(user.id);
+    if (!identical(currentUser, user) ||
+        status != AppSessionStatus.selectingChurch) return;
+    if (updated == null || updated.id != user.id) {
+      throw StateError('교회 목록을 새로 불러오지 못했습니다.');
+    }
+    currentUser = updated;
+    final activeId = activeMembership?.id;
+    final active = updated.approvedMemberships
+        .where((m) => m.id == activeId)
+        .firstOrNull;
+    if (activeId != null && active == null) _clearChurchContext();
+    activeMembership = active;
+    if (updated.approvedMemberships.isEmpty) await _routeAuthenticatedUser(updated);
+    notifyListeners();
+  }
+
   void requestChurchSelection() {
-    if (approvedMemberships.length > 1) {
+    if (currentUser?.isPlatformAdmin == true || approvedMemberships.length > 1) {
       status = AppSessionStatus.selectingChurch;
       notifyListeners();
     }

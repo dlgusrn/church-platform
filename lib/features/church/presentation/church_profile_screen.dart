@@ -29,32 +29,14 @@ class _ChurchProfileScreenState extends State<ChurchProfileScreen> {
   }
 
   Future<void> edit(ChurchProfile? initial) async {
-    final result = await Navigator.push<Church>(
+    final saved = await editChurchProfile(
       context,
-      MaterialPageRoute(
-        builder: (_) => _Editor(
-          initial: initial,
-          save: (profile) => widget.repository.save(
-            widget.churchId,
-            profile,
-            create: initial == null,
-          ),
-        ),
-      ),
+      widget.repository,
+      widget.churchId,
+      widget.onSaved,
+      initial: initial,
     );
-    if (result == null || !mounted) return;
-    reload();
-    var message = initial == null
-        ? '등록한 ${result.name}는 더보기의 교회 변경에서 선택할 수 있습니다.'
-        : '교회 정보를 저장했습니다.';
-    try {
-      await widget.onSaved();
-    } catch (_) {
-      message = '저장했습니다. 최신 목록을 보려면 홈을 새로고침해 주세요.';
-    }
-    if (mounted)
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+    if (mounted && saved) reload();
   }
 
   @override
@@ -120,6 +102,39 @@ class _ChurchProfileScreenState extends State<ChurchProfileScreen> {
       },
     ),
   );
+}
+
+Future<bool> editChurchProfile(
+  BuildContext context,
+  ManagedChurchRepository repository,
+  String churchId,
+  Future<void> Function() onSaved, {
+  ChurchProfile? initial,
+}) async {
+  final result = await Navigator.push<Church>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => _Editor(
+        initial: initial,
+        save: (profile) =>
+            repository.save(churchId, profile, create: initial == null),
+      ),
+    ),
+  );
+  if (result == null) return false;
+  var message = initial == null
+      ? '${result.name} 등록이 완료되었습니다.'
+      : '교회 정보를 저장했습니다.';
+  try {
+    await onSaved();
+  } catch (_) {
+    message = '저장했습니다. 최신 목록을 보려면 새로고침해 주세요.';
+  }
+  if (context.mounted) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+  return true;
 }
 
 class _Editor extends StatefulWidget {
@@ -216,7 +231,7 @@ class _EditorState extends State<_Editor> {
                     const Padding(
                       padding: EdgeInsets.only(bottom: 18),
                       child: Text(
-                        '최상위 관리자는 등록 후 교회 변경에서 새 교회를 선택할 수 있습니다.',
+                        '등록 후 전체 교회 목록에서 새 교회를 선택할 수 있습니다. 현재 교회는 유지됩니다.',
                       ),
                     ),
                   field('교회명', info?.name, 150, required: true),

@@ -32,7 +32,7 @@ class MoreScreen extends StatelessWidget {
     final account = state.authRepository;
     final directory = state.churchRepository;
     final user = state.currentUser!;
-    final canSwitch = state.approvedMemberships.length > 1;
+    final canSwitch = user.isPlatformAdmin || state.approvedMemberships.length > 1;
     final permissions = state.effectivePermissions.toList()
       ..sort((a, b) => a.code.compareTo(b.code));
     final hasManagement = state.hasAny({
@@ -121,7 +121,7 @@ class MoreScreen extends StatelessWidget {
                 if (canSwitch)
                   _MoreMenuItem(
                     icon: Icons.swap_horiz_rounded,
-                    title: '교회 변경',
+                    title: user.isPlatformAdmin ? '전체 교회 관리 및 변경' : '교회 변경',
                     subtitle: membership.church.name,
                     onTap: state.requestChurchSelection,
                   ),
