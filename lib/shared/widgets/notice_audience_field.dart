@@ -106,7 +106,12 @@ class _ChurchPickerState extends State<_ChurchPicker> {
           child: snapshot.hasError
               ? Center(
                   child: TextButton(
-                    onPressed: () => setState(() => churches = widget.load()),
+                    onPressed: () {
+                      final next = widget.load();
+                      setState(() {
+                        churches = next;
+                      });
+                    },
                     child: const Text('교회 목록 다시 불러오기'),
                   ),
                 )
