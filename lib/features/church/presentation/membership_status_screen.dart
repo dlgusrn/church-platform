@@ -11,7 +11,9 @@ class MembershipStatusScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final memberships = state.currentUser!.memberships;
+    final user = state.currentUser;
+    if (user == null) return const SizedBox.shrink();
+    final memberships = user.memberships;
     return Scaffold(
       appBar: AppBar(title: const Text('교회 가입 현황')),
       body: ListView(

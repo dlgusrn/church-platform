@@ -288,7 +288,7 @@ class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
                     ? '저장하면 시청 권한이 있는 사용자만 입장할 수 있습니다.'
                     : widget.broadcast?.hasEntryPassword == true
                     ? '비워 두면 기존 비밀번호가 유지됩니다. 변경하려면 새 번호를 입력하세요.'
-                    : '설정하면 시청 권한이 없는 교회 회원도 비밀번호로 입장할 수 있습니다.',
+                    : '비워 두면 시청 권한이 있는 회원만 입장합니다. 승인 대기 회원도 입장하려면 숫자 6자리를 설정하세요.',
               ),
             ),
             if (widget.broadcast?.hasEntryPassword == true)
@@ -355,7 +355,7 @@ class _LiveBroadcastRow extends StatelessWidget {
       subtitle: Padding(
         padding: const EdgeInsets.only(top: AppSpacing.xs),
         child: Text(
-          '${_dateLabel(broadcast.broadcastDate)} · ${broadcast.worshipLabel}\n영상 링크 등록됨',
+          '${_dateLabel(broadcast.broadcastDate)} · ${broadcast.worshipLabel}\n${broadcast.hasEntryPassword ? "입장 비밀번호 설정됨" : "입장 비밀번호 미설정"}',
         ),
       ),
       isThreeLine: true,

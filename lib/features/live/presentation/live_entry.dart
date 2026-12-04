@@ -17,7 +17,11 @@ abstract final class LiveEntry {
     }
     if (!live.hasEntryPassword) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('시청 권한이 필요한 방송입니다. 교회 관리자에게 문의해주세요.')),
+        const SnackBar(
+          content: Text(
+            '이 방송에는 입장 비밀번호가 설정되어 있지 않습니다. 교회 관리자에게 비밀번호 설정을 요청해주세요.',
+          ),
+        ),
       );
       return;
     }

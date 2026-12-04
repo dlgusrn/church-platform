@@ -123,6 +123,8 @@ void main() {
     expect(find.text('예정'), findsOneWidget);
     expect(find.text('방송 중'), findsOneWidget);
     expect(find.text('종료'), findsOneWidget);
+    expect(find.textContaining('입장 비밀번호 설정됨'), findsOneWidget);
+    expect(find.textContaining('입장 비밀번호 미설정'), findsNWidgets(2));
     expect(find.text('https://youtu.be/test-live'), findsNothing);
     expect(find.byTooltip('LIVE 방송 등록'), findsOneWidget);
   });
@@ -184,6 +186,7 @@ LiveBroadcast _broadcast(String id, LiveBroadcastStatus status) =>
       broadcastDate: DateTime(2026, 9, 6),
       worshipType: LiveWorshipType.special,
       displayTitle: '$id 방송',
+      hasEntryPassword: status == LiveBroadcastStatus.live,
       youtubeUrl: 'https://youtu.be/test-live',
       status: status,
     );

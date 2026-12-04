@@ -18,13 +18,15 @@ class ChurchApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppScope(
       state: appState,
-      child: MaterialApp(
-        title: '교회 통합 앱',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light,
-        home: AnimatedBuilder(
-          animation: appState,
-          builder: (context, _) => switch (appState.status) {
+      child: AnimatedBuilder(
+        animation: appState,
+        builder: (context, _) => MaterialApp(
+          // Discard all pushed routes when crossing the sign-in boundary.
+          key: ValueKey(appState.status == AppSessionStatus.signedOut),
+          title: '교회 통합 앱',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          home: switch (appState.status) {
             AppSessionStatus.restoring => const Scaffold(
               body: Center(child: CircularProgressIndicator()),
             ),

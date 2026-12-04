@@ -244,7 +244,7 @@ void main() {
         find.text(
           status == LiveBroadcastStatus.ended
               ? '현재 진행 중인 생방송이 없습니다.'
-              : '시청 권한이 필요한 방송입니다. 교회 관리자에게 문의해주세요.',
+              : '이 방송에는 입장 비밀번호가 설정되어 있지 않습니다. 교회 관리자에게 비밀번호 설정을 요청해주세요.',
         ),
         findsOneWidget,
       );
@@ -565,6 +565,37 @@ void main() {
     expect(find.text('LIVE 방송 관리'), findsNothing);
     expect(find.text('교회 관리'), findsNothing);
   });
+
+  for (final expired in [false, true]) {
+    final action = expired ? '세션 만료' : '로그아웃';
+    testWidgets('더보기에서 연 교회 가입 현황에서 $action 후 로그인 화면만 남는다', (tester) async {
+      final fixture = createFixture();
+      final user = fixture.store.userById('user-b')!;
+      fixture.state
+        ..currentUser = user
+        ..activeMembership = user.approvedMemberships.single
+        ..status = AppSessionStatus.authenticated;
+      await tester.pumpWidget(ChurchApp(appState: fixture.state));
+      await tester.tap(find.text('더보기').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('교회 가입 현황'));
+      await tester.pumpAndSettle();
+      expect(find.text('내 소속 교회'), findsOneWidget);
+      if (expired) {
+        await fixture.state.handleSessionExpired();
+      } else {
+        await tester.tap(find.text('로그아웃'));
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('내 소속 교회'), findsNothing);
+      expect(find.text('로그인'), findsOneWidget);
+      expect(
+        tester.state<NavigatorState>(find.byType(Navigator)).canPop(),
+        isFalse,
+      );
+    });
+  }
 
   testWidgets('More의 교회 변경과 로그아웃은 기존 AppState flow를 호출한다', (tester) async {
     final fixture = createFixture();

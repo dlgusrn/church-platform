@@ -81,6 +81,23 @@ void main() {
     ]);
   });
 
+  test('승인 대기용 LIVE 응답은 주소가 비어도 입장 비밀번호 설정을 유지한다', () async {
+    final transport = FakeHttpTransport([
+      jsonResponse(200, {
+        ...liveBroadcastJson,
+        'youtube_url': '',
+        'has_entry_password': true,
+      }),
+    ]);
+    final repository = ApiHomeRepository(
+      apiClient(transport, MemoryTokenStore()..accessToken = 'access'),
+    );
+    final content = await repository.getHomeContent('1', includeSchedules: false);
+    expect(content.live?.hasEntryPassword, isTrue);
+    expect(content.live?.youtubeUrl, isEmpty);
+    expect(transport.requests.single.uri.path, '/api/v1/churches/1/live-broadcasts/current');
+  });
+
   test('current LIVE null과 빈 예배 일정 응답을 empty state로 매핑한다', () async {
     final repository = ApiHomeRepository(
       apiClient(
