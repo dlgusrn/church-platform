@@ -131,7 +131,8 @@ def test_deny_override_and_image_lifecycle(
     client: TestClient, mysql_session: Session, scenario: Scenario, tmp_path: object
 ) -> None:
     now = datetime.now(UTC)
-    item = create(client, scenario, now, now + timedelta(days=1))
+    # Exercise activation inside the window, independent of MySQL timestamp rounding.
+    item = create(client, scenario, now - timedelta(minutes=1), now + timedelta(days=1))
     url = f"/api/v1/churches/{scenario.church.id}/popup-notices/{item['id']}"
     image = _png()
     uploaded = client.put(f"{url}/image", headers=scenario.headers(scenario.admin), files={"image": ("../../evil.png", image, "image/jpeg")})
@@ -246,7 +247,7 @@ def test_notice_audiences_and_popup_windows(client, scenario, mysql_session):
     assert client.delete(other + f"/notices/{nid}", headers=headers).status_code == 404
     assert client.patch(f"{url}/{nid}", headers=headers, json={"audience": public}).status_code == 200
     assert client.post(url, headers=headers, json={"title": "기간", "content": "본문", "starts_at": now.isoformat()}).status_code == 422
-    popup = create(client, scenario, now, now + timedelta(hours=1), audience=public, is_active=True)
+    popup = create(client, scenario, now - timedelta(minutes=1), now + timedelta(hours=1), audience=public, is_active=True)
     late = Church(name="새 교회", code=uuid4().hex)
     mysql_session.add(late)
     mysql_session.flush()
