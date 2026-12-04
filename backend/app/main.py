@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError as InputError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -45,6 +47,20 @@ def create_app() -> FastAPI:
 
 
 def register_exception_handlers(application: FastAPI) -> None:
+    @application.exception_handler(InputError)
+    async def validation_error(request: Request, exc: InputError) -> JSONResponse:
+        # Validation errors can contain the entire submitted account form.
+        if request.url.path.startswith("/api/v1/auth/") or request.url.path in {
+            "/api/v1/users/me", "/api/v1/users/me/password",
+        }:
+            errors = [
+                {key: error[key] for key in ("loc", "msg", "type")}
+                for error in exc.errors()
+            ]
+            return JSONResponse(status_code=422, content={"detail": errors})
+        return await request_validation_exception_handler(request, exc)
+
+
     @application.exception_handler(ApplicationError)
     async def handle_application_error(
         _request: Request, exc: ApplicationError

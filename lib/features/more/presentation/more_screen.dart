@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
 import '../../../core/network/api_config.dart';
+import '../../../core/auth/auth_repository.dart';
+import '../../auth/presentation/account_screen.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../shared/widgets/overflow_only_scroll_physics.dart';
@@ -25,6 +27,8 @@ class MoreScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final membership = state.currentChurchMembership!;
+    final account = state.authRepository;
+    final user = state.currentUser!;
     final canSwitch = state.approvedMemberships.length > 1;
     final permissions = state.effectivePermissions.toList()
       ..sort((a, b) => a.code.compareTo(b.code));
@@ -66,6 +70,25 @@ class MoreScreen extends StatelessWidget {
             title: '일반',
             child: _MoreMenuGroup(
               children: [
+                if (account is AccountRepository)
+                  for (final password in [false, true])
+                    _MoreMenuItem(
+                      icon: password ? Icons.lock_outline : Icons.person_outline,
+                      title: password ? '비밀번호 변경' : '내 정보 수정',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => AccountScreen(
+                            user: user,
+                            repository: account,
+                            password: password,
+                            onProfile: state.applyProfile,
+                            onPasswordChanged: () => state.signOut(
+                              notice: '비밀번호를 변경했습니다. 다시 로그인해 주세요.',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 _MoreMenuItem(
                   icon: Icons.how_to_reg_outlined,
                   title: '교회 가입 현황',

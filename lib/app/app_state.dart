@@ -84,6 +84,7 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
   List<AppRole> roles = [];
   bool isBusy = false;
   String? authError;
+  String? loginNotice;
   String? registrationError;
   String? membershipError;
   final Set<AppPermission> _runtimeAddedPermissions = {};
@@ -204,6 +205,7 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
     required String password,
   }) async {
     isBusy = true;
+    loginNotice = null;
     authError = null;
     notifyListeners();
     try {
@@ -388,7 +390,8 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
         notifyListeners();
         return;
       }
-      if (next.role?.id != previous.role?.id || next.role?.name != previous.role?.name ||
+      if (updated.name != currentUser?.name || updated.email != currentUser?.email ||
+          updated.phone != currentUser?.phone || next.role?.id != previous.role?.id || next.role?.name != previous.role?.name ||
           !setEquals(next.effectivePermissions, previous.effectivePermissions)) {
         currentUser = updated;
         await activateChurch(next);
@@ -424,6 +427,13 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
     } else {
       _runtimeAddedPermissions.add(permission);
     }
+    notifyListeners();
+  }
+
+  void applyProfile(AppUser updated) {
+    final user = currentUser;
+    if (user == null || user.id != updated.id) return;
+    currentUser = updated.copyWith(memberships: user.memberships);
     notifyListeners();
   }
 
@@ -537,11 +547,12 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
     }
   }
 
-  Future<void> signOut() async {
+  Future<void> signOut({String? notice}) async {
     await authRepository.signOut();
     currentUser = null;
     _clearChurchContext();
     status = AppSessionStatus.signedOut;
+    loginNotice = notice;
     authError = null;
     registrationError = null;
     membershipError = null;

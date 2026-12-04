@@ -80,6 +80,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                   ),
+                  if (state.loginNotice != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text(state.loginNotice!),
+                    ),
                   if (state.authError != null) ...[
                     const SizedBox(height: AppSpacing.sm),
                     Semantics(

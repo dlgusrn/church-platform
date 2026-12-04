@@ -35,3 +35,14 @@ class AuthException implements Exception {
   const AuthException(this.message);
   final String message;
 }
+
+abstract interface class AccountRepository implements AuthRepository {
+  Future<AppUser> updateProfile({
+    required String name,
+    required String? email,
+    required String? phone,
+    required String currentPassword,
+  });
+
+  Future<void> changePassword(String currentPassword, String newPassword);
+}

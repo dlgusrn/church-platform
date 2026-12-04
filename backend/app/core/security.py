@@ -34,6 +34,7 @@ def _create_token(
     token_type: TokenType,
     expires_delta: timedelta,
     *,
+    auth_version: int = 0,
     secret_key: str | None = None,
     algorithm: str | None = None,
     now: datetime | None = None,
@@ -43,6 +44,7 @@ def _create_token(
     payload: dict[str, Any] = {
         "sub": str(subject),
         "type": token_type,
+        "auth_version": auth_version,
         "iat": issued_at,
         "exp": issued_at + expires_delta,
         "jti": str(uuid4()),
@@ -57,25 +59,27 @@ def _create_token(
 def create_access_token(
     subject: int | str,
     *,
+    auth_version: int = 0,
     secret_key: str | None = None,
     algorithm: str | None = None,
     expires_delta: timedelta | None = None,
 ) -> str:
     settings = get_settings() if expires_delta is None else None
     expiry = expires_delta or timedelta(minutes=settings.jwt_access_token_expire_minutes)
-    return _create_token(subject, "access", expiry, secret_key=secret_key, algorithm=algorithm)
+    return _create_token(subject, "access", expiry, auth_version=auth_version, secret_key=secret_key, algorithm=algorithm)
 
 
 def create_refresh_token(
     subject: int | str,
     *,
+    auth_version: int = 0,
     secret_key: str | None = None,
     algorithm: str | None = None,
     expires_delta: timedelta | None = None,
 ) -> str:
     settings = get_settings() if expires_delta is None else None
     expiry = expires_delta or timedelta(days=settings.jwt_refresh_token_expire_days)
-    return _create_token(subject, "refresh", expiry, secret_key=secret_key, algorithm=algorithm)
+    return _create_token(subject, "refresh", expiry, auth_version=auth_version, secret_key=secret_key, algorithm=algorithm)
 
 
 def create_video_playback_token(

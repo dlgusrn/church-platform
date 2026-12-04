@@ -3,7 +3,7 @@ import '../network/api_client.dart';
 import '../network/api_model_mapper.dart';
 import 'auth_repository.dart';
 
-class ApiAuthRepository implements AuthRepository {
+class ApiAuthRepository implements AccountRepository {
   ApiAuthRepository(this.client);
 
   final ApiClient client;
@@ -85,6 +85,43 @@ class ApiAuthRepository implements AuthRepository {
         .toList(growable: false);
     _currentUser = ApiModelMapper.user(userJson, memberships: memberships);
     return _currentUser!;
+  }
+
+  @override
+  Future<AppUser> updateProfile({
+    required String name,
+    required String? email,
+    required String? phone,
+    required String currentPassword,
+  }) async {
+    final json = await client.request(
+      'PUT',
+      '/api/v1/users/me',
+      body: {
+        'name': name,
+        'email': email,
+        'phone': phone,
+        'current_password': currentPassword,
+      },
+    );
+    final user = ApiModelMapper.user(
+      json,
+      memberships: _currentUser?.memberships ?? const [],
+    );
+    if (_currentUser?.id == user.id) _currentUser = user;
+    return user;
+  }
+
+  @override
+  Future<void> changePassword(
+    String currentPassword,
+    String newPassword,
+  ) async {
+    await client.request(
+      'PUT',
+      '/api/v1/users/me/password',
+      body: {'current_password': currentPassword, 'new_password': newPassword},
+    );
   }
 
   @override

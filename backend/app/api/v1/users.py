@@ -1,6 +1,8 @@
 from fastapi import APIRouter
 
 from app.dependencies.auth import CurrentUser, DatabaseSession
+from app.schemas.auth import PasswordChange, ProfileUpdate
+from app.services.auth_service import AuthService
 from app.schemas.membership import MembershipResponse
 from app.schemas.user import UserResponse
 from app.services.membership_service import MembershipService
@@ -19,3 +21,14 @@ def get_my_memberships(
     session: DatabaseSession,
 ) -> list[MembershipResponse]:
     return MembershipService(session).list_my_memberships(current_user.id)
+
+
+
+@router.put("/me")
+def update_profile(request: ProfileUpdate, current_user: CurrentUser, session: DatabaseSession) -> UserResponse:
+    return UserResponse.model_validate(AuthService(session).update_profile(current_user, request))
+
+
+@router.put("/me/password", status_code=204)
+def change_password(request: PasswordChange, current_user: CurrentUser, session: DatabaseSession) -> None:
+    AuthService(session).change_password(current_user, request)

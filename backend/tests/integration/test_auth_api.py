@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -161,3 +162,66 @@ def test_health_and_openapi(client: TestClient) -> None:
         "/api/v1/auth/refresh",
         "/api/v1/users/me",
     } <= set(paths)
+
+
+def test_account_profile_and_password_changes(client: TestClient, mysql_session: Session):
+    email = f"{uuid4().hex}@example.com"
+    other = f"{uuid4().hex}@example.com"
+    password = "original-test-password"
+    updated = "replacement-test-password"
+    me = "/api/v1/users/me"
+    auth = "/api/v1/auth"
+    for address in (email, other):
+        assert client.post(auth + "/register", json={
+            "name": "회원", "email": address, "password": password,
+        }).status_code == 201
+
+    def login(identifier, secret):
+        return client.post(auth + "/login", json={"identifier": identifier, "password": secret})
+
+    sessions = [login(email, password).json() for _ in range(2)]
+    headers = {"Authorization": "Bearer " + sessions[0]["access_token"]}
+    phone = "010" + str(uuid4().int)[:8]
+    profile = {"name": " 변경 회원 ", "email": None, "phone": phone, "current_password": password}
+    assert client.put(me, json=profile).status_code == 401
+    for fields, status in [
+        ({"current_password": "wrong"}, 403), ({"phone": None}, 422),
+        ({"name": " "}, 422), ({"email": other}, 409), ({"phone": "short"}, 422),
+    ]:
+        response = client.put(me, headers=headers, json=profile | fields)
+        assert response.status_code == status
+        assert password not in response.text
+    account = mysql_session.scalar(select(User).where(User.email == email))
+    account.email_verified_at = datetime.now(UTC)
+    mysql_session.commit()
+    same = client.put(me, headers=headers, json=profile | {"email": email.upper()})
+    assert same.json()["email_verified_at"] is not None
+    account.phone_verified_at = datetime.now(UTC)
+    mysql_session.commit()
+    result = client.put(me, headers=headers, json=profile | {
+        "phone": f"{phone[:3]}-{phone[3:7]}-{phone[7:]}",
+    })
+    assert result.status_code == 200
+    assert result.json()["email_verified_at"] is None
+    assert result.json()["phone_verified_at"] is not None
+    assert result.json()["name"] == "변경 회원"
+    assert result.json()["email"] is None and result.json()["phone"] == phone
+    assert login(email, password).status_code == 401
+    assert login(phone, password).status_code == 200
+    change = {"current_password": password, "new_password": updated}
+    for fields, status in [
+        ({"current_password": "wrong"}, 403), ({"new_password": password}, 422),
+        ({"new_password": "short"}, 422),
+    ]:
+        response = client.put(me + "/password", headers=headers, json=change | fields)
+        assert response.status_code == status
+        assert password not in response.text and updated not in response.text
+    assert client.put(me + "/password", headers=headers, json=change).status_code == 204
+    for tokens in sessions:
+        assert client.get(me, headers={"Authorization": "Bearer " + tokens["access_token"]}).status_code == 401
+        assert client.post(auth + "/refresh", json={"refresh_token": tokens["refresh_token"]}).status_code == 401
+    assert login(phone, password).status_code == 401
+    fresh = login(phone, updated).json()
+    assert client.get(me, headers={"Authorization": "Bearer " + fresh["access_token"]}).status_code == 200
+    assert client.post(auth + "/refresh", json={"refresh_token": fresh["refresh_token"]}).status_code == 200
+    assert login(other, password).status_code == 200

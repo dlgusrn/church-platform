@@ -3,11 +3,10 @@ from typing import Self
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 
-class RegisterRequest(BaseModel):
+class AccountFields(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     email: EmailStr | None = None
     phone: str | None = Field(default=None, min_length=8, max_length=32)
-    password: str = Field(min_length=8, max_length=128)
 
     @field_validator("name")
     @classmethod
@@ -31,6 +30,21 @@ class RegisterRequest(BaseModel):
         if self.email is None and not (self.phone and self.phone.strip()):
             raise ValueError("email or phone is required")
         return self
+
+
+class RegisterRequest(AccountFields):
+    password: str = Field(min_length=8, max_length=128)
+
+
+class ProfileUpdate(AccountFields):
+    email: EmailStr | None
+    phone: str | None = Field(min_length=8, max_length=32)
+    current_password: str = Field(min_length=1, max_length=128, repr=False)
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128, repr=False)
+    new_password: str = Field(min_length=8, max_length=128, repr=False)
 
 
 class LoginRequest(BaseModel):
