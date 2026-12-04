@@ -405,7 +405,11 @@ class _PopupNoticeEditorScreenState extends State<PopupNoticeEditorScreen> {
                     enabled: !busy,
                     minLines: 5,
                     maxLines: null,
-                    decoration: const InputDecoration(labelText: '내용'),
+                    textAlignVertical: TextAlignVertical.top,
+                    decoration: const InputDecoration(
+                      labelText: '내용',
+                      alignLabelWithHint: true,
+                    ),
                   ),
                 ],
               ),

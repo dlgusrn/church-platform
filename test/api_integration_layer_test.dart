@@ -72,7 +72,7 @@ void main() {
     final content = await repository.getHomeContent('1');
 
     expect(content.schedules.single.name, '낮예배');
-    expect(content.schedules.single.displayTime, '11:00 AM');
+    expect(content.schedules.single.displayTime, 'AM 11:00');
     expect(content.live?.displayTitle, '서버가 만든 정확한 제목');
     expect(content.live?.status, LiveBroadcastStatus.live);
     expect(transport.requests.map((item) => item.uri.path), [

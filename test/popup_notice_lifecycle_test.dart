@@ -19,12 +19,24 @@ import 'package:church_app/features/popup_notices/data/api_popup_notice_reposito
 import 'package:church_app/features/popup_notices/data/popup_notice_repository.dart';
 import 'package:church_app/features/popup_notices/data/popup_suppression_store.dart';
 import 'package:church_app/features/popup_notices/domain/popup_notice_models.dart';
+import 'package:church_app/features/popup_notices/presentation/popup_notice_admin_screen.dart';
 import 'package:church_app/features/popup_notices/presentation/popup_notice_host.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('팝업공지 내용 안내와 입력이 첫 줄에서 시작한다', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: PopupNoticeEditorScreen()));
+    final field = find.widgetWithText(TextField, '내용');
+    final bounds = tester.getRect(field);
+    final firstLine = bounds.top + bounds.height / 3;
+    expect(tester.getCenter(find.text('내용')).dy, lessThan(firstLine));
+    await tester.enterText(field, '첫 줄');
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('첫 줄')).dy, lessThan(firstLine));
+  });
+
   test(
     'permission parsing includes popup_notice.manage',
     () => expect(AppPermission.parseCodes(['popup_notice.manage']), {

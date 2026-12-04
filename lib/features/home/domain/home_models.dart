@@ -20,7 +20,8 @@ extension LiveWorshipTypeLabel on LiveWorshipType {
 String formatWorshipTime(int hour, int minute) {
   final period = hour < 12 ? 'AM' : 'PM';
   final displayHour = hour % 12 == 0 ? 12 : hour % 12;
-  return '$displayHour:${minute.toString().padLeft(2, '0')} $period';
+  String twoDigits(int value) => value.toString().padLeft(2, '0');
+  return '$period ${twoDigits(displayHour)}:${twoDigits(minute)}';
 }
 
 class WorshipSchedule {

@@ -18,11 +18,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('예배 시간은 자정과 정오를 구분해 12시간제로 표시한다', () {
-    expect(formatWorshipTime(0, 5), '12:05 AM');
-    expect(formatWorshipTime(10, 20), '10:20 AM');
-    expect(formatWorshipTime(12, 0), '12:00 PM');
-    expect(formatWorshipTime(19, 0), '7:00 PM');
-    expect(formatWorshipTime(23, 59), '11:59 PM');
+    expect(formatWorshipTime(0, 5), 'AM 12:05');
+    expect(formatWorshipTime(10, 20), 'AM 10:20');
+    expect(formatWorshipTime(12, 0), 'PM 12:00');
+    expect(formatWorshipTime(19, 0), 'PM 07:00');
+    expect(formatWorshipTime(23, 59), 'PM 11:59');
   });
 
   testWidgets('live 방송이 있으면 LIVE 카드를 표시한다', (tester) async {
@@ -84,7 +84,7 @@ void main() {
 
     expect(find.text('예배시간 안내'), findsOneWidget);
     expect(find.text('주일 · 주일예배'), findsOneWidget);
-    expect(find.text('11:00 AM'), findsOneWidget);
+    expect(find.text('AM 11:00'), findsOneWidget);
     expect(find.text('주일예배'), findsNothing);
     expect(find.text('최근 공지사항'), findsNothing);
     expect(find.text('최근 영상'), findsOneWidget);
