@@ -13,6 +13,7 @@ import 'package:church_app/core/permission/mock_role_repository.dart';
 import 'package:church_app/features/church/data/mock_church_repository.dart';
 import 'package:church_app/features/church/data/mock_membership_repository.dart';
 import 'package:church_app/features/home/data/mock_home_repository.dart';
+import 'package:church_app/features/home/presentation/home_screen.dart';
 import 'package:church_app/features/live/data/mock_live_access_service.dart';
 import 'package:church_app/features/notices/data/mock_notice_repository.dart';
 import 'package:church_app/features/popup_notices/data/api_popup_notice_repository.dart';
@@ -27,6 +28,76 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('홈에서 30초마다 확인하고 진행 중인 요청은 중복하지 않는다', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final repo = _PopupRepo();
+    final app = _state(repo, PopupSuppressionStore());
+    final member = app.currentUser!.approvedMemberships.first;
+    final church = member.church.id;
+    app.activeMembership = member;
+    final content = MockHomeRepository().getHomeContent(church);
+    await tester.pump(const Duration(milliseconds: 100));
+    app.homeContent = await content;
+    final request = repo.expect(church);
+    await tester.pumpWidget(AppScope(
+      state: app,
+      child: const MaterialApp(home: PopupNoticeHost(child: HomeScreen())),
+    ));
+    await tester.pump(const Duration(seconds: 29));
+    expect(repo.calls, isEmpty);
+    await tester.pump(const Duration(seconds: 1));
+    expect(repo.calls, [church]);
+    await tester.pump(const Duration(seconds: 30));
+    expect(repo.calls, [church]);
+    request.complete(_popup(church, 'scheduled', title: '예약 공지'));
+    await tester.pumpAndSettle();
+    expect(find.text('예약 공지'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 30));
+    expect(repo.calls, [church]);
+    await tester.tap(find.text('닫기'));
+    await tester.pumpAndSettle();
+    repo.expect(church).complete(_popup(church, 'scheduled', title: '예약 공지'));
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(repo.calls, [church, church]);
+    expect(find.text('예약 공지'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('홈에 돌아왔을 때만 표시하고 종료 시 자동으로 닫는다', (tester) async {
+    final app = _state(_PopupRepo(), PopupSuppressionStore());
+    final popup = _popup('sky-gate', 'timed', duration: const Duration(seconds: 5));
+    app.pendingPopupNotice = popup;
+    Widget host(bool enabled) => AppScope(
+      state: app,
+      child: MaterialApp(home: PopupNoticeHost(enabled: enabled, child: const Scaffold())),
+    );
+    await tester.pumpWidget(host(false));
+    await tester.pumpAndSettle();
+    expect(find.text('닫기'), findsNothing);
+    await tester.pumpWidget(host(true));
+    await tester.pumpAndSettle();
+    expect(find.text('닫기'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.text('닫기'), findsNothing);
+    expect(app.pendingPopupNotice, isNull);
+    expect(app.claimPendingPopup(popup), isTrue);
+  });
+
+  testWidgets('다른 화면에서 기간이 지난 공지는 표시하지 않는다', (tester) async {
+    final app = _state(_PopupRepo(), PopupSuppressionStore());
+    app.pendingPopupNotice = _popup('sky-gate', 'expired', duration: Duration.zero);
+    await tester.pumpWidget(AppScope(
+      state: app,
+      child: const MaterialApp(home: PopupNoticeHost(child: Scaffold())),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('닫기'), findsNothing);
+    expect(app.pendingPopupNotice, isNull);
+  });
+
   testWidgets('노출 대상을 검색해 복수 교회를 선택하고 전체로 변경한다', (tester) async {
     final app = _state(_PopupRepo(), PopupSuppressionStore());
     final churches = await app.churchRepository.getChurches();
@@ -348,8 +419,9 @@ PopupNotice _popup(
   PopupNoticeImage? image,
   String title = 'title',
   String content = 'content',
+  Duration duration = const Duration(days: 1),
 }) {
-  final now = DateTime.utc(2026, 9, 3);
+  final now = DateTime.now().toUtc();
   return PopupNotice(
     id: id,
     churchId: church,
@@ -357,7 +429,7 @@ PopupNotice _popup(
     title: title,
     content: content,
     startsAt: now,
-    endsAt: now.add(const Duration(days: 1)),
+    endsAt: now.add(duration),
     isActive: true,
     createdAt: now,
     updatedAt: now,

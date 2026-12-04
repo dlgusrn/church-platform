@@ -124,6 +124,12 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
 
   bool claimPendingPopup(PopupNotice popup) =>
       _popupClaims.add(_popupKey(popup.churchId, popup.id));
+  void expirePopup(PopupNotice popup) {
+    _popupClaims.remove(_popupKey(popup.churchId, popup.id));
+    consumePopup(popup);
+    refreshPopup();
+  }
+
   void consumePopup(PopupNotice popup) {
     if (pendingPopupNotice?.id == popup.id &&
         pendingPopupNotice?.churchId == popup.churchId) {
@@ -557,12 +563,19 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
     pendingPopupNotice = null;
   }
 
+  void refreshPopup() {
+    final membership = activeMembership;
+    if (membership != null && !popupFetchInProgress) {
+      _loadCurrentPopup(membership);
+    }
+  }
+
   Future<void> _loadCurrentPopup(ChurchMembership membership) async {
     final repository = popupNoticeRepository;
     if (repository == null || !membership.isApproved) return;
     final generation = ++_popupGeneration;
+    final previous = pendingPopupNotice;
     popupFetchInProgress = true;
-    notifyListeners();
     try {
       final popup = await repository.current(membership.church.id);
       if (generation != _popupGeneration || activeMembership?.id != membership.id) return;
@@ -584,7 +597,7 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
     } finally {
       if (generation == _popupGeneration) {
         popupFetchInProgress = false;
-        notifyListeners();
+        if (previous != pendingPopupNotice) notifyListeners();
       }
     }
   }

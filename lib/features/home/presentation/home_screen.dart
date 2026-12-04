@@ -19,12 +19,18 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Timer? timer;
+  Timer? popupTimer;
   bool foreground = true;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    popupTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (foreground && mounted && ModalRoute.of(context)?.isCurrent == true) {
+        AppScope.of(context).refreshPopup();
+      }
+    });
     timer = Timer.periodic(livePollInterval, (_) {
       if (foreground && mounted && ModalRoute.of(context)?.isCurrent == true) {
         AppScope.of(context).refreshLive();
@@ -41,6 +47,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     timer?.cancel();
+    popupTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

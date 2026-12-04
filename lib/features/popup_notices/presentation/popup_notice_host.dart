@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -7,7 +8,8 @@ import '../../../core/theme/app_tokens.dart';
 import '../domain/popup_notice_models.dart';
 
 class PopupNoticeHost extends StatefulWidget {
-  const PopupNoticeHost({super.key, required this.child});
+  const PopupNoticeHost({super.key, required this.child, this.enabled = true});
+  final bool enabled;
   final Widget child;
   @override
   State<PopupNoticeHost> createState() => _PopupNoticeHostState();
@@ -16,26 +18,49 @@ class PopupNoticeHost extends StatefulWidget {
 class _PopupNoticeHostState extends State<PopupNoticeHost> {
   bool _scheduled = false;
   @override
+  void didUpdateWidget(PopupNoticeHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.enabled && !oldWidget.enabled) _schedule();
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (ModalRoute.isCurrentOf(context) == false || _scheduled) return;
+    _schedule();
+  }
+
+  void _schedule() {
+    if (!widget.enabled ||
+        ModalRoute.isCurrentOf(context) == false ||
+        _scheduled)
+      return;
     _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
-      if (mounted && ModalRoute.of(context)?.isCurrent == true) _show();
+      if (mounted &&
+          widget.enabled &&
+          ModalRoute.of(context)?.isCurrent == true)
+        _show();
     });
   }
 
   void _show() {
     final state = AppScope.of(context);
     final popup = state.pendingPopupNotice;
-    if (popup == null || !state.claimPendingPopup(popup)) return;
+    if (popup == null) return;
+    if (!popup.endsAt.isAfter(DateTime.now())) {
+      state.consumePopup(popup);
+      return;
+    }
+    if (!state.claimPendingPopup(popup)) return;
     showDialog<_PopupAction>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _PopupDialog(popup: popup),
     ).then((action) async {
-      if (action == _PopupAction.today) {
+      if (action == _PopupAction.expired) {
+        state.expirePopup(popup);
+      } else if (action == _PopupAction.today) {
         await state.dismissPopupForToday(popup);
       } else {
         state.dismissPopupForSession(popup);
@@ -50,7 +75,7 @@ class _PopupNoticeHostState extends State<PopupNoticeHost> {
   }
 }
 
-enum _PopupAction { close, today }
+enum _PopupAction { close, today, expired }
 
 class _PopupDialog extends StatefulWidget {
   const _PopupDialog({required this.popup});
@@ -62,6 +87,25 @@ class _PopupDialog extends StatefulWidget {
 
 class _PopupDialogState extends State<_PopupDialog> {
   bool _suppressToday = false;
+  late final Timer _expiry;
+
+  @override
+  void initState() {
+    super.initState();
+    _expiry = Timer(widget.popup.endsAt.difference(DateTime.now()), () {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route != null && route.isActive) {
+        Navigator.of(context).removeRoute(route, _PopupAction.expired);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _expiry.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(

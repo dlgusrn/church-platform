@@ -29,6 +29,7 @@ class _MainShellState extends State<MainShell> {
       (item) => item.key == _selected,
     );
     return PopupNoticeHost(
+      enabled: _selected == AppDestinationKey.home,
       child: Scaffold(
         body: switch (_selected) {
           AppDestinationKey.home => const HomeScreen(),
