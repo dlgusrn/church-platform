@@ -372,3 +372,41 @@ def test_bootstrap_admin_is_idempotent_and_requires_existing_resources(
         bootstrap_admin(mysql_session, "missing@example.com", scenario.church.code)
     with pytest.raises(NotFoundError, match="Church not found"):
         bootstrap_admin(mysql_session, scenario.admin.email or "", "missing-church")
+
+
+def test_approved_member_role_change_and_restore(
+    client: TestClient, mysql_session: Session, scenario: Scenario
+) -> None:
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    base = f"/api/v1/churches/{scenario.church.id}/memberships"
+    joined = client.post(base, headers=member)
+    assert joined.status_code == 201
+    target = f"{base}/{joined.json()['membership_id']}"
+    approved = client.post(
+        f"{target}/approve", headers=admin, json={"role_id": scenario.member_role.id}
+    )
+    assert approved.status_code == 200
+    original = approved.json()
+    assert "notice.view" not in original["effective_permissions"]
+    staff = mysql_session.scalar(
+        select(Role).where(Role.church_id.is_(None), Role.code == "staff")
+    )
+    assert staff is not None
+
+    for role, can_view_notices in [(staff, True), (scenario.member_role, False)]:
+        saved = client.patch(
+            f"{target}/permissions", headers=admin, json={"role_id": role.id}
+        )
+        assert saved.status_code == 200, saved.text
+        mysql_session.expire_all()
+        response = client.get("/api/v1/users/me/memberships", headers=member)
+        assert response.status_code == 200
+        current = response.json()[0]
+        assert current["membership_id"] == original["membership_id"]
+        assert current["status"] == "approved"
+        assert current["approved_at"] == original["approved_at"]
+        assert current["role"]["id"] == role.id
+        assert ("notice.view" in current["effective_permissions"]) == can_view_notices
+        assert current["effective_permissions"] == saved.json()["effective_permissions"]
+    assert current["effective_permissions"] == original["effective_permissions"]
