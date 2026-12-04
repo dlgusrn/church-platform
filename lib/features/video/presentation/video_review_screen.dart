@@ -141,6 +141,7 @@ class _VideoReviewScreenState extends State<VideoReviewScreen> {
         if (status == 'unpublished')
           videos.removeWhere((video) => completed.contains(video.id));
       });
+      AppScope.of(context).refreshVideos();
       await load(reset: true);
     } on VideoDataException catch (exception) {
       if (mounted) setState(() => error = exception.message);
@@ -167,6 +168,7 @@ class _VideoReviewScreenState extends State<VideoReviewScreen> {
       final updated = await AppScope.of(context).videoRepository!
           .updateVideo(churchId, video.id, result);
       if (!mounted) return;
+      AppScope.of(context).refreshVideos();
       setState(() {
         videos = [
           for (final item in videos)

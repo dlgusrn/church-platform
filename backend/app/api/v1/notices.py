@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.dependencies.auth import CurrentUser, DatabaseSession
 from app.dependencies.permissions import (
@@ -20,8 +20,10 @@ def list_notices(
     _membership: ApprovedChurchMembership,
     _permission: NoticeViewPermission,
     session: DatabaseSession,
+    offset: int = Query(default=0, ge=0),
+    limit: int | None = Query(default=None, ge=1, le=200),
 ) -> list[NoticeResponse]:
-    return NoticeService(session).list_notices(church_id)
+    return NoticeService(session).list_notices(church_id, offset=offset, limit=limit)
 
 
 @router.get("/{notice_id}", response_model=NoticeResponse)

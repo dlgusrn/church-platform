@@ -19,6 +19,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('공지 갱신 실패가 저장과 삭제 성공을 덮어쓰지 않는다', () async {
+    final repository = _NoticeRecordingRepository()..failList = true;
+    final state = _state(repository, {AppPermission.noticeView});
+    const draft = NoticeDraft(title: '공지', content: '내용', isPinned: false);
+    final saved = await state.saveNotice(draft);
+    expect(saved.id, repository.notice.id);
+    expect(repository.createCalls, 1);
+    expect(state.home.errors, contains('notices'));
+    await state.deleteNotice(saved.id);
+    expect(repository.deleteCalls, 1);
+    repository.failList = false;
+    await state.reloadHome();
+    expect(state.home.errors, isNot(contains('notices')));
+  });
+
+  test('공지 조회 실패 시에도 예배 정보는 유지된다', () async {
+    final repository = _NoticeRecordingRepository()..failList = true;
+    final state = _state(repository, {AppPermission.noticeView});
+    await state.reloadHome();
+    expect(state.homeContent, isNotNull);
+    expect(state.homeError, isNull);
+    expect(state.home.errors, contains('notices'));
+  });
+
   testWidgets('공지 목록은 작성 권한과 고정 정보를 분명히 표시한다', (tester) async {
     final repository = _NoticeRecordingRepository();
     final state = _state(repository, {
@@ -162,6 +186,7 @@ AppState _state(NoticeRepository repository, Set<AppPermission> permissions) {
 class _NoticeRecordingRepository implements NoticeRepository {
   int deleteCalls = 0;
   int createCalls = 0;
+  bool failList = false;
   bool failCreate = false;
   bool holdCreate = false;
   Completer<Notice>? _pendingCreate;
@@ -177,7 +202,10 @@ class _NoticeRecordingRepository implements NoticeRepository {
   );
 
   @override
-  Future<List<Notice>> listNotices(String churchId) async => [notice];
+  Future<List<Notice>> listNotices(String churchId) async {
+    if (failList) throw const NoticeDataException('조회 실패');
+    return [notice];
+  }
   @override
   Future<Notice> getNotice(String churchId, String noticeId) async => notice;
   @override

@@ -67,3 +67,17 @@ class SynologyCandidateInvalidException extends VideoDataException {
 class SynologyPermissionException extends VideoDataException {
   const SynologyPermissionException() : super('영상 관리 권한이 없습니다.');
 }
+
+abstract interface class PagedVideoRepository implements VideoRepository {
+  Future<List<VideoItem>> fetchPage(String churchId, {required int offset, required int limit, VideoFilters filters = const VideoFilters()});
+}
+
+extension VideoPages on VideoRepository {
+  Future<List<VideoItem>> page(String churchId, {required int offset, required int limit, VideoFilters filters = const VideoFilters()}) async {
+    final repository = this;
+    if (repository is PagedVideoRepository) {
+      return repository.fetchPage(churchId, offset: offset, limit: limit, filters: filters);
+    }
+    return (await listVideos(churchId, filters: filters)).skip(offset).take(limit).toList();
+  }
+}

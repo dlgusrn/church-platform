@@ -496,6 +496,13 @@ def test_video_sources_sort_filters_archive_and_validation(client: TestClient, v
     assert listed.status_code == 200
     assert [item["id"] for item in listed.json()] == [second_same["id"], first_same["id"], old["id"]]
     assert unpublished["id"] not in [item["id"] for item in listed.json()]
+    headers = scenario.headers(scenario.vod_user)
+    for offset in range(4):
+        page = client.get(videos_url(scenario), headers=headers, params={"offset": offset, "limit": 1})
+        assert page.status_code == 200
+        assert [row["id"] for row in page.json()] == [row["id"] for row in listed.json()[offset:offset + 1]]
+    for params in ({"limit": 0}, {"limit": 201}, {"offset": -1}):
+        assert client.get(videos_url(scenario), headers=headers, params=params).status_code == 422
     assert [item["id"] for item in client.get(f"{videos_url(scenario)}?year=2026&month=2", headers=scenario.headers(scenario.vod_user)).json()] == [second_same["id"], first_same["id"]]
     assert [item["id"] for item in client.get(f"{videos_url(scenario)}?category_id={category['id']}", headers=scenario.headers(scenario.vod_user)).json()] == [second_same["id"], old["id"]]
     assert [item["id"] for item in client.get(f"{videos_url(scenario)}?collection_id={collection['id']}", headers=scenario.headers(scenario.vod_user)).json()] == [second_same["id"], first_same["id"]]

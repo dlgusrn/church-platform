@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_theme.dart';
+import '../../video/presentation/video_screen.dart';
 import '../../home/domain/home_models.dart';
 import '../data/live_access_service.dart';
 
@@ -26,6 +26,7 @@ class LivePlayerScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final videoId = liveVideoId(live.youtubeUrl);
     return Scaffold(
       backgroundColor: const Color(0xFF101514),
       appBar: AppBar(
@@ -37,59 +38,15 @@ class LivePlayerScreen extends StatelessWidget {
         ),
       ),
       body: SafeArea(
-        child: Column(
+        child: ListView(
           children: [
-            AspectRatio(
-              aspectRatio: 16 / 9,
-              child: ColoredBox(
-                color: Colors.black,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Icon(
-                      Icons.church_rounded,
-                      size: 120,
-                      color: Colors.white.withValues(alpha: 0.08),
-                    ),
-                    Container(
-                      width: 68,
-                      height: 68,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.play_arrow_rounded,
-                        color: AppTheme.primary,
-                        size: 44,
-                      ),
-                    ),
-                    Positioned(
-                      left: 16,
-                      top: 16,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE34848),
-                          borderRadius: BorderRadius.circular(7),
-                        ),
-                        child: const Text(
-                          'LIVE',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+            if (videoId != null)
+              YouTubePreview(videoId: videoId)
+            else
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('방송 주소를 확인해주세요.', style: TextStyle(color: Colors.white)),
               ),
-            ),
             Padding(
               padding: const EdgeInsets.all(22),
               child: Column(
@@ -103,11 +60,6 @@ class LivePlayerScreen extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    '방송 정보와 YouTube URL이 연결되었습니다. 실제 YouTube 재생은 후속 단계에서 연결합니다.',
-                    style: TextStyle(color: Color(0xFF9EAAA6), height: 1.45),
-                  ),
                 ],
               ),
             ),
@@ -116,4 +68,20 @@ class LivePlayerScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+String? liveVideoId(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || !{'https', 'http'}.contains(uri.scheme)) return null;
+  String? id;
+  final segments = uri.pathSegments.where((part) => part.isNotEmpty).toList();
+  if (uri.host == 'youtu.be' && segments.length == 1) {
+    id = segments.first;
+  } else if ({'youtube.com', 'www.youtube.com', 'm.youtube.com'}.contains(uri.host)) {
+    if (uri.path == '/watch') id = uri.queryParameters['v'];
+    if (segments.length == 2 && segments.first == 'live') {
+      id = segments.last;
+    }
+  }
+  return id != null && RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id) ? id : null;
 }

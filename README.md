@@ -37,8 +37,6 @@ flutter run --dart-define=USE_MOCK_REPOSITORIES=true
 
 Mock 계정의 공통 로그인 비밀번호는 `test1234`입니다.
 
-공통 로그인 비밀번호는 `test1234`입니다.
-
 - `new@church.app`: 별도 권한 없음, 두 교회 소속
 - `member@church.app`: `live.access`, `vod.view`
 - `staff@church.app`: 하늘문교회 직원 권한, 브엘성회 성도 권한
@@ -50,7 +48,7 @@ Mock 방송 비밀번호는 `123456`입니다. 비밀번호 값과 검증은 UI�
 
 - `lib/app`: 앱 조립, 세션/Active Church 전역 상태, 동적 Shell
 - `lib/core`: 인증 계약, Permission 계산, Navigation 정책, Theme
-- `lib/features`: 인증, 교회 선택, 홈, LIVE, Placeholder 기능
+- `lib/features`: 인증, 교회 선택, 홈, LIVE, 영상, 공지, 팝업 및 관리자 화면
 - `lib/shared`: 공통 모델과 Permission Guard
 
 `AppState`는 로그인/로그아웃 및 교회 전환 때 Permission Context와 홈 데이터를
@@ -74,3 +72,18 @@ Backend가 매 요청 최종 권한을 다시 검사합니다.
 
 홈/LIVE 데이터와 방송 비밀번호 검증은 아직 Mock Service 경계에 남아 있습니다. 실제
 LIVE/Worship/VOD API 계약이 준비되면 해당 Repository만 교체할 예정입니다.
+
+## 홈 및 목록 동작
+
+- 홈은 LIVE, 예배 일정, 공지, 영상을 따로 불러옵니다. 화면을 아래로 당기거나 앱으로 돌아오면 다시 조회합니다.
+- 홈이 표시되는 동안 45초 간격으로 현재 방송을 확인합니다. LIVE 입장 후 YouTube 플레이어에서 재생합니다.
+- 홈에는 고정 우선 공지 3건과 촬영일 기준 공개 영상 3건을 표시합니다.
+- 일반 영상, 컬렉션, 공지 목록은 20건씩 표시합니다. 다음 페이지 확인을 위해 한 건을 추가로 요청합니다.
+- 서버의 목록 API는 선택 인자 `offset`과 `limit`을 지원합니다. 기존 앱과 호환되도록 생략 시 전체 목록을 반환합니다. 새 앱을 배포하기 전에 백엔드를 먼저 업데이트하세요.
+
+## 변경 후 확인
+
+저장소 루트에서 `flutter analyze`와 `flutter test`를 실행합니다.
+백엔드는 `backend`에서 개발 가상환경을 활성화한 뒤 `python -m pytest -m "not integration" -q`로 검사합니다.
+MySQL 통합 테스트는 backend/README.md의 테스트 DB 설정을 따릅니다.
+실기기에서는 방송 입장과 재생, 백그라운드 복귀, NAS 재생 실패 후 재시도, 교회 전환 중 목록 갱신을 확인합니다.

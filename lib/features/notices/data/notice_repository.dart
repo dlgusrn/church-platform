@@ -18,3 +18,17 @@ class NoticeDataException implements Exception {
   @override
   String toString() => message;
 }
+
+abstract interface class PagedNoticeRepository implements NoticeRepository {
+  Future<List<Notice>> fetchPage(String churchId, {required int offset, required int limit});
+}
+
+extension NoticePages on NoticeRepository {
+  Future<List<Notice>> page(String churchId, {required int offset, required int limit}) async {
+    final repository = this;
+    if (repository is PagedNoticeRepository) {
+      return repository.fetchPage(churchId, offset: offset, limit: limit);
+    }
+    return (await listNotices(churchId)).skip(offset).take(limit).toList();
+  }
+}

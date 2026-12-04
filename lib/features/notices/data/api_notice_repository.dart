@@ -3,9 +3,16 @@ import '../../../core/network/api_model_mapper.dart';
 import '../domain/notice_models.dart';
 import 'notice_repository.dart';
 
-class ApiNoticeRepository implements NoticeRepository {
+class ApiNoticeRepository implements PagedNoticeRepository {
   ApiNoticeRepository(this.client);
   final ApiClient client;
+
+  @override
+  Future<List<Notice>> fetchPage(String churchId, {required int offset, required int limit}) async {
+    final path = '/api/v1/churches/$churchId/notices?offset=$offset&limit=$limit';
+    return (await client.get(path) as List).map(_notice).toList();
+  }
+
 
   @override
   Future<List<Notice>> listNotices(String churchId) async {

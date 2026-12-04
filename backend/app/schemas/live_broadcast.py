@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from typing import Self
-from urllib.parse import urlparse
+import re
+from urllib.parse import parse_qs, urlparse
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -14,11 +15,15 @@ def validate_youtube_url(value: str) -> str:
     parsed = urlparse(normalized)
     if parsed.scheme not in {"http", "https"} or parsed.hostname not in YOUTUBE_HOSTS:
         raise ValueError("youtube_url must be a valid YouTube URL")
-    if parsed.hostname == "youtu.be" and not parsed.path.strip("/"):
-        raise ValueError("youtube_url must include a video identifier")
-    if parsed.hostname != "youtu.be" and parsed.path != "/watch":
-        raise ValueError("youtube_url must use a YouTube watch URL")
-    if parsed.hostname != "youtu.be" and "v=" not in parsed.query:
+    if parsed.hostname == "youtu.be":
+        video_id = parsed.path.strip("/")
+    elif parsed.path == "/watch":
+        video_id = parse_qs(parsed.query).get("v", [""])[0]
+    elif parsed.path.startswith("/live/"):
+        video_id = parsed.path.removeprefix("/live/").rstrip("/")
+    else:
+        raise ValueError("youtube_url must use a YouTube watch or live URL")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", video_id):
         raise ValueError("youtube_url must include a video identifier")
     return normalized
 

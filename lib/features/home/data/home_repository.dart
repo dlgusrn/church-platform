@@ -1,5 +1,9 @@
 import '../domain/home_models.dart';
 
+abstract interface class IndependentHomeSections implements HomeRepository {
+  Future<LiveBroadcast?> currentLive(String churchId);
+}
+
 abstract interface class HomeRepository {
   Future<HomeContent> getHomeContent(
     String churchId, {

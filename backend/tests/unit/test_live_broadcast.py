@@ -47,3 +47,14 @@ def test_custom_live_requires_name_and_youtube_url_is_validated() -> None:
             title_override="특별 방송",
             youtube_url="not-a-url",
         )
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.youtube.com/live/abc-123_X?si=example",
+    "https://youtube.com/watch?v=abc-123_X&t=5",
+    "https://youtu.be/abc-123_X",
+])
+def test_playable_live_urls(url: str) -> None:
+    from app.schemas.live_broadcast import validate_youtube_url
+
+    assert validate_youtube_url(url) == url

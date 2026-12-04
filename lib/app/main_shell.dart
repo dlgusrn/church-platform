@@ -5,8 +5,8 @@ import '../core/navigation/app_destination.dart';
 import '../features/audio/presentation/audio_placeholder_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/more/presentation/more_screen.dart';
-import '../features/video/presentation/video_placeholder_screen.dart';
-import '../features/work/presentation/work_placeholder_screen.dart';
+import '../features/video/presentation/video_screen.dart';
+import '../features/work/presentation/work_screen.dart';
 import 'app_scope.dart';
 import '../features/popup_notices/presentation/popup_notice_host.dart';
 
@@ -32,9 +32,9 @@ class _MainShellState extends State<MainShell> {
       child: Scaffold(
         body: switch (_selected) {
           AppDestinationKey.home => const HomeScreen(),
-          AppDestinationKey.video => const VideoPlaceholderScreen(),
+          AppDestinationKey.video => const VideoScreen(),
           AppDestinationKey.audio => const AudioPlaceholderScreen(),
-          AppDestinationKey.work => const WorkPlaceholderScreen(),
+          AppDestinationKey.work => const WorkScreen(),
           AppDestinationKey.more => const MoreScreen(),
         },
         bottomNavigationBar: DecoratedBox(
@@ -51,8 +51,10 @@ class _MainShellState extends State<MainShell> {
               indicatorColor: AppColors.primarySoft,
               labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
               selectedIndex: selectedIndex,
-              onDestinationSelected: (index) =>
-                  setState(() => _selected = destinations[index].key),
+              onDestinationSelected: (index) {
+                setState(() => _selected = destinations[index].key);
+                if (_selected == AppDestinationKey.home) state.reloadHome();
+              },
               destinations: [
                 for (final item in destinations)
                   NavigationDestination(

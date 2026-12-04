@@ -4,6 +4,8 @@ import '../../../app/app_scope.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../domain/notice_models.dart';
+import '../data/notice_repository.dart';
+import '../../../shared/widgets/paged_list.dart';
 import 'notice_detail_screen.dart';
 import 'notice_editor_screen.dart';
 
@@ -14,22 +16,10 @@ class NoticesScreen extends StatefulWidget {
 }
 
 class _NoticesScreenState extends State<NoticesScreen> {
-  late Future<List<Notice>> _items;
-  bool _loaded = false;
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_loaded) return;
-    _loaded = true;
-    _items = AppScope.of(context).loadNotices();
-  }
+  int revision = 0;
 
   void _reload() {
-    final future = AppScope.of(context).loadNotices();
-    if (!mounted) return;
-    setState(() {
-      _items = future;
-    });
+    if (mounted) setState(() => revision++);
   }
 
   Future<void> _openCreate() async {
@@ -63,33 +53,18 @@ class _NoticesScreenState extends State<NoticesScreen> {
             ),
         ],
       ),
-      body: FutureBuilder<List<Notice>>(
-        future: _items,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) return const _NoticeListError();
-          if (!snapshot.hasData)
-            return const Center(child: CircularProgressIndicator());
-          final items = snapshot.data!;
-          if (items.isEmpty) return const _NoticeListEmpty();
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.pageHorizontal,
-              AppSpacing.pageVertical,
-              AppSpacing.pageHorizontal,
-              32,
-            ),
-            itemCount: items.length,
-            itemBuilder: (_, index) => Padding(
-              padding: EdgeInsets.only(
-                bottom: index == items.length - 1 ? 0 : AppSpacing.sm,
-              ),
-              child: _NoticeListItem(
-                notice: items[index],
-                onTap: () => _openDetail(items[index]),
-              ),
-            ),
-          );
-        },
+      body: PagedList<Notice>(
+        key: ValueKey((state.activeMembership?.id, revision)),
+        fetch: (offset, limit) => state.has(AppPermission.noticeView)
+            ? state.noticeRepository.page(state.activeMembership!.church.id,
+                offset: offset, limit: limit)
+            : Future.value(const <Notice>[]),
+        empty: const _NoticeListEmpty(),
+        errorMessage: '공지사항을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.',
+        item: (notice) => Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          child: _NoticeListItem(notice: notice, onTap: () => _openDetail(notice)),
+        ),
       ),
     );
   }
@@ -173,22 +148,6 @@ class _NoticeListEmpty extends StatelessWidget {
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ],
-      ),
-    ),
-  );
-}
-
-class _NoticeListError extends StatelessWidget {
-  const _NoticeListError();
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Text(
-        '공지사항을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.',
-        textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.bodyMedium,
       ),
     ),
   );

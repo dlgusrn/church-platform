@@ -3,9 +3,18 @@ import '../../../core/network/api_model_mapper.dart';
 import '../domain/video_models.dart';
 import 'video_repository.dart';
 
-class ApiVideoRepository implements VideoRepository {
+class ApiVideoRepository implements PagedVideoRepository {
   ApiVideoRepository(this.client);
   final ApiClient client;
+
+  @override
+  Future<List<VideoItem>> fetchPage(String churchId, {required int offset, required int limit, VideoFilters filters = const VideoFilters()}) {
+    final uri = Uri.parse(_path('/api/v1/churches/$churchId/videos', filters));
+    return _list(uri.replace(queryParameters: {
+      ...uri.queryParameters, 'offset': '$offset', 'limit': '$limit',
+    }).toString(), _video);
+  }
+
   @override
   Future<List<VideoItem>> listVideos(
     String churchId, {

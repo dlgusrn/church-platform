@@ -3,7 +3,7 @@ import '../../../core/network/api_model_mapper.dart';
 import '../domain/home_models.dart';
 import 'home_repository.dart';
 
-class ApiHomeRepository implements HomeRepository {
+class ApiHomeRepository implements IndependentHomeSections {
   ApiHomeRepository(this.client);
   final ApiClient client;
 
@@ -16,17 +16,20 @@ class ApiHomeRepository implements HomeRepository {
       final schedules = includeSchedules
           ? await getWorshipSchedules(churchId)
           : const <WorshipSchedule>[];
-      final liveJson = await client.get(
-        '/api/v1/churches/$churchId/live-broadcasts/current',
-      );
       return HomeContent(
-        live: liveJson == null ? null : _live(liveJson),
+        live: await currentLive(churchId),
         schedules: schedules,
         recentVideos: const [],
       );
     } on ApiException catch (error) {
       throw HomeDataException(error.message);
     }
+  }
+
+  @override
+  Future<LiveBroadcast?> currentLive(String churchId) async {
+    final json = await client.get('/api/v1/churches/$churchId/live-broadcasts/current');
+    return json == null ? null : _live(json);
   }
 
   @override

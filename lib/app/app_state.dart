@@ -18,8 +18,13 @@ import '../features/popup_notices/data/popup_notice_repository.dart';
 import '../features/popup_notices/data/popup_suppression_store.dart';
 import '../features/popup_notices/domain/popup_notice_models.dart';
 import '../features/video/data/video_repository.dart';
+import '../features/video/domain/video_models.dart';
 import '../shared/models/church.dart';
 import '../shared/models/user.dart';
+
+part 'home_state.dart';
+part 'notice_actions.dart';
+part 'worship_actions.dart';
 
 enum AppSessionStatus {
   restoring,
@@ -39,7 +44,7 @@ enum PendingMembershipCheckResult {
   error,
 }
 
-class AppState extends ChangeNotifier {
+class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
   AppState({
     required this.authRepository,
     required this.churchRepository,
@@ -73,7 +78,8 @@ class AppState extends ChangeNotifier {
   ChurchMembership? lastRequestedMembership;
   HomeContent? homeContent;
   List<Notice>? homeNotices;
-  String? homeError;
+  final home = HomeSections();
+  String? get homeError => home.errors['live'];
   List<Church> churches = [];
   List<AppRole> roles = [];
   bool isBusy = false;
@@ -334,148 +340,22 @@ class AppState extends ChangeNotifier {
     activeMembership = membership;
     status = AppSessionStatus.authenticated;
     await _loadHome(membership);
-    _loadCurrentPopup(membership);
+    if (activeMembership?.id == membership.id) _loadCurrentPopup(membership);
   }
 
   Future<void> _loadHome(ChurchMembership membership) async {
-    final loadGeneration = _invalidateHomeContent();
-    notifyListeners();
-    try {
-      final homeFuture = homeRepository.getHomeContent(
-        membership.church.id,
-        includeSchedules: true,
-      );
-      final noticesFuture =
-          membership.effectivePermissions.contains(AppPermission.noticeView)
-          ? noticeRepository.listNotices(membership.church.id)
-          : Future.value(const <Notice>[]);
-      final results = await Future.wait<Object>([homeFuture, noticesFuture]);
-      final content = results[0] as HomeContent;
-      final notices = results[1] as List<Notice>;
-      if (loadGeneration == _homeLoadGeneration &&
-          currentChurchMembership?.id == membership.id) {
-        homeContent = content;
-        homeNotices = notices;
-        notifyListeners();
-      }
-    } catch (error) {
-      if (loadGeneration == _homeLoadGeneration &&
-          currentChurchMembership?.id == membership.id) {
-        homeError = _message(error);
-        notifyListeners();
-      }
-    }
+    final generation = ++_homeLoadGeneration;
+    await home.load(this, membership, generation);
   }
+
+  Future<void> refreshVideos() => home.refreshVideos(this);
+
+  Future<void> refreshLive() => home.refreshLive(this);
 
   Future<void> reloadHome() async {
     final membership = currentChurchMembership;
     if (membership != null) await _loadHome(membership);
   }
-
-  Future<List<WorshipSchedule>> loadManagedWorshipSchedules() async {
-    final churchId = activeMembership?.church.id;
-    if (churchId == null || !has(AppPermission.scheduleManage)) return const [];
-    return homeRepository.getWorshipSchedules(churchId, includeInactive: true);
-  }
-
-  Future<WorshipSchedule> saveWorshipSchedule(
-    WorshipScheduleDraft draft, {
-    String? scheduleId,
-  }) async {
-    final churchId = activeMembership!.church.id;
-    final result = scheduleId == null
-        ? await homeRepository.createWorshipSchedule(churchId, draft)
-        : await homeRepository.updateWorshipSchedule(
-            churchId,
-            scheduleId,
-            draft,
-          );
-    await reloadHome();
-    return result;
-  }
-
-  Future<List<LiveBroadcast>> loadManagedLiveBroadcasts() async {
-    final churchId = activeMembership?.church.id;
-    if (churchId == null || !has(AppPermission.liveManage)) return const [];
-    return homeRepository.getLiveBroadcasts(churchId);
-  }
-
-  Future<LiveBroadcast> saveLiveBroadcast(
-    LiveBroadcastDraft draft, {
-    String? broadcastId,
-  }) async {
-    final churchId = activeMembership!.church.id;
-    final result = broadcastId == null
-        ? await homeRepository.createLiveBroadcast(churchId, draft)
-        : await homeRepository.updateLiveBroadcast(
-            churchId,
-            broadcastId,
-            draft,
-          );
-    await reloadHome();
-    return result;
-  }
-
-  Future<List<Notice>> loadNotices() async {
-    final churchId = activeMembership?.church.id;
-    if (churchId == null || !has(AppPermission.noticeView)) return const [];
-    return noticeRepository.listNotices(churchId);
-  }
-
-  Future<Notice> loadNotice(String noticeId) =>
-      noticeRepository.getNotice(activeMembership!.church.id, noticeId);
-
-  Future<Notice> saveNotice(NoticeDraft draft, {String? noticeId}) {
-    final churchId = activeMembership!.church.id;
-    final request = noticeId == null
-        ? noticeRepository.createNotice(churchId, draft)
-        : noticeRepository.updateNotice(churchId, noticeId, draft);
-    return request.then((notice) async {
-      await _reloadHomeNotices(churchId);
-      return notice;
-    });
-  }
-
-  Future<void> deleteNotice(String noticeId) async {
-    final churchId = activeMembership!.church.id;
-    await noticeRepository.deleteNotice(churchId, noticeId);
-    await _reloadHomeNotices(churchId);
-  }
-
-  Future<List<PopupNotice>> loadPopupNotices() async {
-    final churchId = activeMembership?.church.id;
-    if (churchId == null ||
-        !has(AppPermission.popupNoticeManage) ||
-        popupNoticeRepository == null)
-      return const [];
-    return popupNoticeRepository!.list(churchId);
-  }
-
-  Future<PopupNotice> savePopupNotice(PopupNoticeDraft draft, {String? id}) {
-    final churchId = activeMembership!.church.id;
-    return id == null
-        ? popupNoticeRepository!.create(churchId, draft)
-        : popupNoticeRepository!.update(churchId, id, draft);
-  }
-
-  Future<void> deletePopupNotice(String id) =>
-      popupNoticeRepository!.delete(activeMembership!.church.id, id);
-  Future<PopupNotice> setPopupNoticeActive(String id, bool value) =>
-      popupNoticeRepository!.setActive(activeMembership!.church.id, id, value);
-  Future<PopupNotice> uploadPopupImage(
-    String id,
-    List<int> bytes,
-    String filename,
-  ) => popupNoticeRepository!.uploadImage(
-    activeMembership!.church.id,
-    id,
-    bytes,
-    filename,
-  );
-  Future<PopupNotice> removePopupImage(String id) =>
-      popupNoticeRepository!.removeImage(activeMembership!.church.id, id);
-  Future<List<int>> popupImageBytes(String path) =>
-      popupNoticeRepository!.imageBytes(path);
 
   void requestChurchSelection() {
     if (approvedMemberships.length > 1) {
@@ -672,7 +552,7 @@ class AppState extends ChangeNotifier {
   int _invalidateHomeContent() {
     homeContent = null;
     homeNotices = null;
-    homeError = null;
+    home.clear();
     return ++_homeLoadGeneration;
   }
 
@@ -681,12 +561,10 @@ class AppState extends ChangeNotifier {
         activeMembership?.church.id != churchId) {
       return;
     }
-    final notices = await noticeRepository.listNotices(churchId);
-    if (activeMembership?.church.id == churchId) {
-      homeNotices = notices;
-      notifyListeners();
-    }
+    await home.refreshNotices(this, churchId, _homeLoadGeneration);
   }
+
+  void _homeChanged() => notifyListeners();
 
   Future<void> handleSessionExpired() async {
     currentUser = null;

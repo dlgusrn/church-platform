@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../notices/presentation/notices_screen.dart';
 
 import '../../../app/app_scope.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_theme.dart';
 
-class WorkPlaceholderScreen extends StatelessWidget {
-  const WorkPlaceholderScreen({super.key});
+class WorkScreen extends StatelessWidget {
+  const WorkScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -83,7 +84,10 @@ class WorkPlaceholderScreen extends StatelessWidget {
           return Card(
             child: InkWell(
               borderRadius: BorderRadius.circular(20),
-              onTap: () => ScaffoldMessenger.of(context).showSnackBar(
+              onTap: module.name == '공지사항'
+                  ? () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => const NoticesScreen()))
+                  : () => ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(content: Text('${module.name} 기능은 다음 단계에서 구현됩니다.')),
               ),
               child: Padding(

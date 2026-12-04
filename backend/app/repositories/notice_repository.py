@@ -8,7 +8,7 @@ class NoticeRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
 
-    def list_for_church(self, church_id: int) -> list[Notice]:
+    def list_for_church(self, church_id: int, *, offset: int = 0, limit: int | None = None) -> list[Notice]:
         return list(
             self.session.scalars(
                 select(Notice)
@@ -18,6 +18,8 @@ class NoticeRepository:
                     Notice.published_at.desc(),
                     Notice.id.desc(),
                 )
+                .offset(offset)
+                .limit(limit)
             ).all()
         )
 

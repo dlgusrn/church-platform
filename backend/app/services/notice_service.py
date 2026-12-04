@@ -18,9 +18,9 @@ class NoticeService:
         self.memberships = MembershipRepository(session)
         self.notices = NoticeRepository(session)
 
-    def list_notices(self, church_id: int) -> list[NoticeResponse]:
+    def list_notices(self, church_id: int, *, offset: int = 0, limit: int | None = None) -> list[NoticeResponse]:
         self._require_church(church_id)
-        return [NoticeResponse.model_validate(item) for item in self.notices.list_for_church(church_id)]
+        return [NoticeResponse.model_validate(item) for item in self.notices.list_for_church(church_id, offset=offset, limit=limit)]
 
     def get_notice(self, church_id: int, notice_id: int) -> NoticeResponse:
         self._require_church(church_id)
