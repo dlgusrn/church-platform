@@ -5,6 +5,7 @@ import '../../../app/app_scope.dart';
 import '../../../core/network/api_config.dart';
 import '../../../core/auth/auth_repository.dart';
 import '../../auth/presentation/account_screen.dart';
+import '../../auth/presentation/password_reset_screen.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../shared/widgets/overflow_only_scroll_physics.dart';
@@ -32,7 +33,8 @@ class MoreScreen extends StatelessWidget {
     final account = state.authRepository;
     final directory = state.churchRepository;
     final user = state.currentUser!;
-    final canSwitch = user.isPlatformAdmin || state.approvedMemberships.length > 1;
+    final canSwitch =
+        user.isPlatformAdmin || state.approvedMemberships.length > 1;
     final permissions = state.effectivePermissions.toList()
       ..sort((a, b) => a.code.compareTo(b.code));
     final hasManagement = state.hasAny({
@@ -73,7 +75,8 @@ class MoreScreen extends StatelessWidget {
             title: '일반',
             child: _MoreMenuGroup(
               children: [
-                if (membership.isApproved && directory is ManagedChurchRepository)
+                if (membership.isApproved &&
+                    directory is ManagedChurchRepository)
                   _MoreMenuItem(
                     icon: Icons.church_outlined,
                     title: '교회 정보',
@@ -93,7 +96,9 @@ class MoreScreen extends StatelessWidget {
                 if (account is AccountRepository)
                   for (final password in [false, true])
                     _MoreMenuItem(
-                      icon: password ? Icons.lock_outline : Icons.person_outline,
+                      icon: password
+                          ? Icons.lock_outline
+                          : Icons.person_outline,
                       title: password ? '비밀번호 변경' : '내 정보 수정',
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
@@ -144,6 +149,20 @@ class MoreScreen extends StatelessWidget {
               title: '교회 관리',
               child: _MoreMenuGroup(
                 children: [
+                  if (user.isPlatformAdmin &&
+                      account is PasswordResetRepository)
+                    _MoreMenuItem(
+                      icon: Icons.lock_reset_rounded,
+                      title: '회원 비밀번호 초기화',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => PasswordResetScreen(
+                            repository: account as PasswordResetRepository,
+                            issue: true,
+                          ),
+                        ),
+                      ),
+                    ),
                   if (state.has(AppPermission.memberView))
                     _MoreMenuItem(
                       icon: Icons.people_outline_rounded,

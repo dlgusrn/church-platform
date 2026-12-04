@@ -60,3 +60,15 @@ class TokenResponse(BaseModel):
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
+
+
+class IssueResetRequest(BaseModel):
+    identifier: str = Field(min_length=1, max_length=320)
+    name: str = Field(min_length=1, max_length=100)
+    current_password: str = Field(min_length=1, max_length=128, repr=False)
+
+
+class CompleteResetRequest(BaseModel):
+    identifier: str = Field(min_length=1, max_length=320)
+    code: str = Field(min_length=1, max_length=64, repr=False)
+    new_password: str = Field(min_length=8, max_length=128, repr=False)

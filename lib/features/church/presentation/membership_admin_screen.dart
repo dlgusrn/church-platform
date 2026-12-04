@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
+import '../../../core/auth/auth_repository.dart';
+import '../../auth/presentation/password_reset_screen.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/permission/app_role.dart';
@@ -285,6 +287,15 @@ class _MembersState extends State<_Members> {
                 final m = _items[index];
                 final self = m.userId == state.currentUser?.id;
                 final canEdit = editable && !self;
+                final account = state.authRepository;
+                final reset =
+                    !self &&
+                    state.currentUser?.isPlatformAdmin == true &&
+                    account is PasswordResetRepository;
+                final remove =
+                    widget.approved &&
+                    !self &&
+                    state.has(AppPermission.memberManage);
                 final date = m.requestedAt
                     .toLocal()
                     .toString()
@@ -305,19 +316,38 @@ class _MembersState extends State<_Members> {
                           '가입 신청 $date',
                       ].join('\n'),
                     ),
-                    trailing:
-                        widget.approved &&
-                            !self &&
-                            state.has(AppPermission.memberManage)
+                    trailing: reset || remove
                         ? PopupMenuButton<String>(
                             tooltip: '회원 관리 메뉴',
                             enabled: !_editing,
-                            onSelected: (_) => _remove(m),
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: 'remove',
-                                child: Text('소속 해제'),
-                              ),
+                            onSelected: (action) {
+                              if (action == 'remove') {
+                                _remove(m);
+                              } else if (reset) {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => PasswordResetScreen(
+                                      repository:
+                                          account as PasswordResetRepository,
+                                      issue: true,
+                                      identifier: m.applicantLoginId ?? '',
+                                      name: m.applicantName ?? '',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              if (reset)
+                                const PopupMenuItem(
+                                  value: 'reset',
+                                  child: Text('비밀번호 초기화'),
+                                ),
+                              if (remove)
+                                const PopupMenuItem(
+                                  value: 'remove',
+                                  child: Text('소속 해제'),
+                                ),
                             ],
                           )
                         : canEdit

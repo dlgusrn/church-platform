@@ -46,3 +46,16 @@ abstract interface class AccountRepository implements AuthRepository {
 
   Future<void> changePassword(String currentPassword, String newPassword);
 }
+
+abstract interface class PasswordResetRepository {
+  Future<String> issueReset(
+    String identifier,
+    String name,
+    String currentPassword,
+  );
+  Future<void> completeReset(
+    String identifier,
+    String code,
+    String newPassword,
+  );
+}

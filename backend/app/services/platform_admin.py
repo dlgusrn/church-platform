@@ -28,6 +28,8 @@ def ensure_contexts(session: Session, user: User) -> bool:
 
 
 def set_platform_admin(session: Session, user: User, enabled: bool) -> None:
+    if user.is_platform_admin != enabled:
+        user.clear_reset()
     user.is_platform_admin = enabled
     if enabled:
         ensure_contexts(session, user)

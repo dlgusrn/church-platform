@@ -1,4 +1,7 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+import hashlib
+import hmac
+import secrets
 import re
 
 from sqlalchemy import select, update
@@ -18,6 +21,7 @@ from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from app.repositories.refresh_token_repository import RefreshTokenRepository
 from app.repositories.user_repository import UserRepository
+from app.schemas.auth import CompleteResetRequest, IssueResetRequest
 from app.schemas.auth import LoginRequest, PasswordChange, ProfileUpdate, RefreshTokenRequest, RegisterRequest, TokenResponse
 
 
@@ -71,6 +75,8 @@ class AuthService:
         user = self._confirmed_user(actor, request.current_password)
         email = normalize_email(request.email) if request.email else None
         phone = normalize_phone(request.phone) if request.phone else None
+        if (request.name.strip(), email, phone) != (user.name, user.email, user.phone):
+            user.clear_reset()
         if email != user.email:
             user.email_verified_at = None
         if phone != user.phone:
@@ -88,7 +94,38 @@ class AuthService:
         user = self._confirmed_user(actor, request.current_password)
         if request.new_password == request.current_password or not request.new_password.strip():
             raise RequestValidationError("현재와 다른 새 비밀번호를 입력해 주세요.")
-        user.password_hash = hash_password(request.new_password)
+        self._replace_password(user, request.new_password)
+
+    def issue_reset(self, actor: User, request: IssueResetRequest) -> str:
+        admin = self._confirmed_user(actor, request.current_password)
+        if not admin.is_platform_admin:
+            raise ForbiddenError("최상위 관리자만 발급할 수 있습니다.")
+        user = self._find_by_identifier(request.identifier)
+        if (user is None or not user.is_active or user.is_platform_admin
+                or user.name.strip() != request.name.strip()):
+            raise RequestValidationError("회원 정보를 확인해 주세요. 최상위 관리자는 대상에서 제외됩니다.")
+        code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(16))
+        user.reset_digest = hashlib.sha256(code.encode()).hexdigest()
+        user.reset_expires_at = datetime.now(UTC) + timedelta(minutes=15)
+        self.session.commit()
+        return "-".join(code[i:i + 4] for i in range(0, len(code), 4))
+
+    def complete_reset(self, request: CompleteResetRequest) -> None:
+        user = self._find_by_identifier(request.identifier)
+        code = request.code.strip().replace("-", "").replace(" ", "").upper()
+        digest = hashlib.sha256(code.encode()).hexdigest()
+        if (user is None or not user.is_active or user.is_platform_admin
+                or not user.reset_digest or not user.reset_expires_at
+                or user.reset_expires_at.replace(tzinfo=UTC) <= datetime.now(UTC)
+                or not hmac.compare_digest(user.reset_digest, digest)):
+            raise RequestValidationError("계정 또는 초기화 코드를 확인해 주세요. 만료되면 다시 발급받아 주세요.")
+        if not request.new_password.strip() or verify_password(request.new_password, user.password_hash):
+            raise RequestValidationError("현재와 다른 새 비밀번호를 입력해 주세요.")
+        self._replace_password(user, request.new_password)
+
+    def _replace_password(self, user: User, password: str) -> None:
+        user.clear_reset()
+        user.password_hash = hash_password(password)
         user.auth_version += 1
         self.session.execute(
             update(RefreshToken)

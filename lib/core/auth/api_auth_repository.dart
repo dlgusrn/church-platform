@@ -3,7 +3,42 @@ import '../network/api_client.dart';
 import '../network/api_model_mapper.dart';
 import 'auth_repository.dart';
 
-class ApiAuthRepository implements AccountRepository {
+class ApiAuthRepository implements AccountRepository, PasswordResetRepository {
+  @override
+  Future<String> issueReset(
+    String identifier,
+    String name,
+    String currentPassword,
+  ) async {
+    final result = await client.post(
+      '/api/v1/auth/password-reset/issue',
+      body: {
+        'identifier': identifier,
+        'name': name,
+        'current_password': currentPassword,
+      },
+    );
+    return result['code'] as String;
+  }
+
+  @override
+  Future<void> completeReset(
+    String identifier,
+    String code,
+    String newPassword,
+  ) async {
+    await client.request(
+      'POST',
+      '/api/v1/auth/password-reset/complete',
+      authenticated: false,
+      body: {
+        'identifier': identifier,
+        'code': code,
+        'new_password': newPassword,
+      },
+    );
+  }
+
   ApiAuthRepository(this.client);
 
   final ApiClient client;

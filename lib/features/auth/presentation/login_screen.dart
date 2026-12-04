@@ -7,6 +7,7 @@ import '../../../core/auth/auth_repository.dart';
 import '../../../core/theme/app_tokens.dart';
 import 'auth_page_scaffold.dart';
 import 'sign_up_screen.dart';
+import 'password_reset_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -30,6 +31,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    final account = state.authRepository;
     return AuthPageScaffold(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.pageHorizontal,
@@ -133,6 +135,23 @@ class _LoginScreenState extends State<LoginScreen> {
               child: const Text('처음이신가요? 회원가입'),
             ),
           ),
+          if (account is PasswordResetRepository)
+            Center(
+              child: TextButton(
+                onPressed: () async {
+                  final changed = await Navigator.of(context).push<bool>(
+                    MaterialPageRoute(
+                      builder: (_) => PasswordResetScreen(
+                        repository: account as PasswordResetRepository,
+                        identifier: _loginIdController.text,
+                      ),
+                    ),
+                  );
+                  if (mounted && changed == true) _passwordController.clear();
+                },
+                child: const Text('비밀번호 재설정'),
+              ),
+            ),
           if (kDebugMode && state.authRepository.accountHints.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.xl),
             const Divider(),

@@ -225,3 +225,68 @@ def test_account_profile_and_password_changes(client: TestClient, mysql_session:
     assert client.get(me, headers={"Authorization": "Bearer " + fresh["access_token"]}).status_code == 200
     assert client.post(auth + "/refresh", json={"refresh_token": fresh["refresh_token"]}).status_code == 200
     assert login(other, password).status_code == 200
+
+
+def test_administrator_password_reset(client, mysql_session):
+    auth = "/api/v1/auth"
+    issue = auth + "/password-reset/issue"
+    complete = auth + "/password-reset/complete"
+    old = "test-original-password"
+    new = "test-updated-password"
+    admin_email = f"{uuid4().hex}@example.com"
+    phone = "010" + str(uuid4().int)[:8]
+
+    def login(identifier, password):
+        return client.post(auth + "/login", json={"identifier": identifier, "password": password})
+
+    def headers(tokens):
+        return {"Authorization": "Bearer " + tokens["access_token"]}
+
+    for contact in ({"email": admin_email}, {"phone": phone}):
+        assert client.post(auth + "/register", json=dict(name="회원", password=old, **contact)).status_code == 201
+    admin = mysql_session.scalar(select(User).where(User.email == admin_email))
+    user = mysql_session.scalar(select(User).where(User.phone == phone))
+    admin.is_platform_admin = True
+    mysql_session.commit()
+    manager = headers(login(admin_email, old).json())
+    sessions = [login(phone, old).json() for _ in range(2)]
+    data = dict(identifier=phone, name="회원", current_password=old)
+    assert client.post(issue, json=data).status_code == 401
+    assert client.post(issue, headers=headers(sessions[0]), json=data).status_code == 403
+    assert client.post(issue, headers=manager, json=data | dict(current_password="wrong")).status_code == 403
+    for change in (dict(name="다른 회원"), dict(identifier=admin_email)):
+        assert client.post(issue, headers=manager, json=data | change).status_code == 422
+
+    def generate():
+        result = client.post(issue, headers=manager, json=data)
+        assert result.status_code == 200 and result.headers["cache-control"] == "no-store"
+        return result.json()["code"]
+
+    def reset(code, password=new):
+        return client.post(complete, json=dict(identifier=phone, code=code, new_password=password))
+
+    expired = generate()
+    mysql_session.refresh(user)
+    assert user.reset_digest and expired not in user.reset_digest
+    user.reset_expires_at = datetime(2020, 1, 1, tzinfo=UTC)
+    mysql_session.commit()
+    assert reset(expired).status_code == 422
+    previous, code = generate(), generate()
+    assert reset(previous).status_code == 422
+    assert reset(code, old).status_code == 422
+    invalid = reset(code, "short")
+    assert invalid.status_code == 422 and code not in invalid.text
+    assert client.get("/api/v1/users/me", headers=headers(sessions[0])).status_code == 200
+    assert reset(code.lower().replace("-", "")).status_code == 200
+    assert reset(code, old).status_code == 422
+    assert login(phone, old).status_code == 401
+    assert login(phone, new).status_code == 200
+    for tokens in sessions:
+        assert client.get("/api/v1/users/me", headers=headers(tokens)).status_code == 401
+        assert client.post(auth + "/refresh", json={"refresh_token": tokens["refresh_token"]}).status_code == 401
+
+    outstanding = generate()
+    changed = client.put("/api/v1/users/me/password", headers=headers(login(phone, new).json()),
+                         json={"current_password": new, "new_password": "changed-by-member"})
+    assert changed.status_code == 204
+    assert reset(outstanding).status_code == 422
