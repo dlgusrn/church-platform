@@ -1,3 +1,5 @@
+import 'package:church_app/core/auth/last_church_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:church_app/app/app_state.dart';
 import 'package:church_app/app/app_scope.dart';
 import 'package:church_app/app/app.dart';
@@ -34,6 +36,17 @@ class CountingHomeRepository extends MockHomeRepository {
   }
 }
 
+class _RetryAuth extends MockAuthRepository {
+  _RetryAuth(super.store);
+  int attempts = 0;
+
+  @override
+  Future<AppUser?> restoreSession() async {
+    if (++attempts == 1) throw AuthException('일시적인 연결 오류');
+    return store.userById('user-a');
+  }
+}
+
 class RestoringMockAuthRepository extends MockAuthRepository {
   RestoringMockAuthRepository(super.store, this.userId);
 
@@ -63,6 +76,65 @@ createFixture() {
 }
 
 void main() {
+  testWidgets('복원 실패 화면에서 재시도하면 로그인 입력 없이 교회 선택으로 이동한다', (tester) async {
+    final store = MockAppDataStore();
+    final auth = _RetryAuth(store);
+    final home = CountingHomeRepository();
+    final state = AppState(
+      authRepository: auth,
+      churchRepository: MockChurchRepository(store),
+      membershipRepository: MockMembershipRepository(store),
+      roleRepository: MockRoleRepository(store),
+      homeRepository: home,
+      liveAccessService: home.liveAccess,
+      noticeRepository: MockNoticeRepository(),
+    );
+    await state.restoreSession();
+    await tester.pumpWidget(ChurchApp(appState: state));
+    await tester.pumpAndSettle();
+    expect(find.text('일시적인 연결 오류'), findsOneWidget);
+    await tester.tap(find.text('다시 시도'));
+    await tester.pumpAndSettle();
+    expect(auth.attempts, 2);
+    expect(state.status, AppSessionStatus.selectingChurch);
+    expect(state.currentUser?.id, 'user-a');
+  });
+
+  test('자동 로그인은 마지막 승인 교회를 복원하고 다른 계정과 서버를 구분한다', () async {
+    SharedPreferences.setMockInitialValues({});
+    const last = LastChurchStore('local');
+    final store = MockAppDataStore();
+    AppState launch() {
+      final home = CountingHomeRepository();
+      return AppState(
+        authRepository: RestoringMockAuthRepository(store, 'user-a'),
+        lastChurchStore: last,
+        churchRepository: MockChurchRepository(store),
+        membershipRepository: MockMembershipRepository(store),
+        roleRepository: MockRoleRepository(store),
+        homeRepository: home,
+        liveAccessService: home.liveAccess,
+        noticeRepository: MockNoticeRepository(),
+      );
+    }
+    final first = launch();
+    await first.restoreSession();
+    expect(first.status, AppSessionStatus.selectingChurch);
+    final selected = first.currentUser!.approvedMemberships.last;
+    await first.activateChurch(selected);
+    final next = launch();
+    await next.restoreSession();
+    expect(next.status, AppSessionStatus.authenticated);
+    expect(next.activeMembership?.id, selected.id);
+    expect(await last.read('user-c'), isNull);
+    expect(await const LastChurchStore('other').read('user-a'), isNull);
+    await last.remember('user-a', 'no-longer-approved');
+    final fallback = launch();
+    await fallback.restoreSession();
+    expect(fallback.status, AppSessionStatus.selectingChurch);
+    expect(fallback.activeMembership, isNull);
+  });
+
   testWidgets('회원 검색 후 역할 변경 시 개인 권한 유지 및 본인 수정 방지', (tester) async {
     final f = createFixture();
     final admin = f.store.userById('user-c')!;

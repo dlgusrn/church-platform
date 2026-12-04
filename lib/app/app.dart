@@ -30,6 +30,32 @@ class ChurchApp extends StatelessWidget {
             AppSessionStatus.restoring => const Scaffold(
               body: Center(child: CircularProgressIndicator()),
             ),
+            AppSessionStatus.restoreFailed => Scaffold(
+              body: SafeArea(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('자동 로그인을 완료하지 못했습니다.'),
+                        const SizedBox(height: 8),
+                        Text(appState.authError ?? '', textAlign: TextAlign.center),
+                        const SizedBox(height: 24),
+                        FilledButton(
+                          onPressed: appState.restoreSession,
+                          child: const Text('다시 시도'),
+                        ),
+                        TextButton(
+                          onPressed: appState.signOut,
+                          child: const Text('로그아웃하고 다른 계정으로 로그인'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
             AppSessionStatus.signedOut => const LoginScreen(),
             AppSessionStatus.selectingJoinChurch =>
               const JoinChurchSelectionScreen(onboarding: true),

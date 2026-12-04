@@ -22,7 +22,7 @@ class ApiAuthRepository implements AccountRepository {
       return await _loadCurrentUser();
     } on ApiException catch (error) {
       if (error.statusCode == 401) {
-        await client.tokenStore.clear();
+        await client.clearSession();
         return null;
       }
       rethrow;
@@ -127,6 +127,6 @@ class ApiAuthRepository implements AccountRepository {
   @override
   Future<void> signOut() async {
     _currentUser = null;
-    await client.tokenStore.clear();
+    await client.clearSession();
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../core/auth/auth_repository.dart';
+import '../core/auth/last_church_store.dart';
 import '../core/network/api_client.dart';
 import '../core/network/api_config.dart';
 import '../core/permission/app_permission.dart';
@@ -28,6 +29,7 @@ part 'worship_actions.dart';
 
 enum AppSessionStatus {
   restoring,
+  restoreFailed,
   signedOut,
   selectingJoinChurch,
   approvalPending,
@@ -47,6 +49,7 @@ enum PendingMembershipCheckResult {
 class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
   AppState({
     required this.authRepository,
+    this.lastChurchStore,
     required this.churchRepository,
     required this.membershipRepository,
     required this.roleRepository,
@@ -59,6 +62,7 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
   }) : _popupSuppressionStore = popupSuppressionStore;
 
   final AuthRepository authRepository;
+  final LastChurchStore? lastChurchStore;
   final ChurchRepository churchRepository;
   final MembershipRepository membershipRepository;
   final RoleRepository roleRepository;
@@ -163,6 +167,7 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
 
   Future<void> restoreSession() async {
     status = AppSessionStatus.restoring;
+    authError = null;
     notifyListeners();
     try {
       final user = await authRepository.restoreSession();
@@ -172,16 +177,28 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
       }
       currentUser = user;
       await loadCatalogs();
-      await _routeAuthenticatedUser(user);
+      final lastChurch = user.approvedMemberships.length > 1
+          ? await lastChurchStore?.read(user.id)
+          : null;
+      final previous = user.approvedMemberships
+          .where((m) => m.church.id == lastChurch)
+          .firstOrNull;
+      if (previous != null) {
+        await activateChurch(previous);
+      } else {
+        await _routeAuthenticatedUser(user);
+      }
     } catch (error) {
       currentUser = null;
       _clearChurchContext();
       if (error is SessionExpiredException ||
           (error is ApiException && error.statusCode == 401)) {
         await authRepository.signOut();
+        status = AppSessionStatus.signedOut;
+      } else {
+        status = AppSessionStatus.restoreFailed;
       }
       authError = _message(error);
-      status = AppSessionStatus.signedOut;
     } finally {
       notifyListeners();
     }
@@ -347,6 +364,7 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
       _replaceCurrentMembership(membership);
     } catch (error) {
       if (transitionGeneration != _homeLoadGeneration) return;
+      if (status == AppSessionStatus.restoring) rethrow;
       membershipError = _message(error);
       status = AppSessionStatus.selectingChurch;
       notifyListeners();
@@ -354,6 +372,7 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
     }
     previewMembership = null;
     activeMembership = membership;
+    lastChurchStore?.remember(membership.userId, membership.church.id);
     status = AppSessionStatus.authenticated;
     await _loadHome(membership);
     if (activeMembership?.id == membership.id) _loadCurrentPopup(membership);

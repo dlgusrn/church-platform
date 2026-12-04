@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
 import '../../../app/app_state.dart';
+import '../../../core/auth/auth_repository.dart';
 import '../../../core/theme/app_tokens.dart';
 import 'auth_page_scaffold.dart';
 import 'sign_up_screen.dart';
@@ -111,6 +112,14 @@ class _LoginScreenState extends State<LoginScreen> {
                           : const Text('로그인'),
                     ),
                   ),
+                  if (state.authRepository is AccountRepository) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      '다음부터 이 기기에서 자동으로 로그인됩니다.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
                 ],
               ),
             ),

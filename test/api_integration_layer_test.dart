@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:church_app/core/auth/api_auth_repository.dart';
@@ -18,6 +19,55 @@ import 'package:church_app/features/video/data/api_video_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('최초 로그인 후 새 앱 인스턴스에서 복원하고 로그아웃 후에는 복원하지 않는다', () async {
+    final store = MemoryTokenStore();
+    final first = ApiAuthRepository(apiClient(FakeHttpTransport([
+      tokenResponse, jsonResponse(200, userJson), jsonResponse(200, [approvedMembershipJson]),
+    ]), store));
+    final user = await first.signIn(loginId: 'member@example.com', password: 'test-password');
+    final network = FakeHttpTransport([
+      jsonResponse(200, userJson), jsonResponse(200, [approvedMembershipJson]),
+    ]);
+    final next = ApiAuthRepository(apiClient(network, store));
+    expect((await next.restoreSession())?.id, user.id);
+    expect(network.requests.every((r) => r.method == 'GET'), isTrue);
+    await next.signOut();
+    expect(await ApiAuthRepository(apiClient(network, store)).restoreSession(), isNull);
+  });
+
+  for (final status in [null, 503, 429]) {
+    test('일시적인 갱신 실패($status)는 로그인을 유지하고 재시도할 수 있다', () async {
+      final store = MemoryTokenStore()..accessToken = 'expired'..refreshToken = 'saved';
+      final network = FakeHttpTransport([
+        jsonResponse(401, {}), if (status != null) jsonResponse(status, {}),
+      ]);
+      final client = apiClient(network, store);
+      var expired = false;
+      client.onSessionExpired = () { expired = true; };
+      final repo = ApiAuthRepository(client);
+      await expectLater(repo.restoreSession(), throwsA(isA<ApiException>()));
+      expect(expired, isFalse);
+      expect(store.refreshToken, 'saved');
+      network.responses.addAll([
+        jsonResponse(401, {}), tokenResponse, jsonResponse(200, userJson), jsonResponse(200, []),
+      ]);
+      expect(await repo.restoreSession(), isNotNull);
+    });
+  }
+
+  test('로그아웃 전에 시작한 갱신이 늦게 끝나도 로그인 정보가 되살아나지 않는다', () async {
+    final store = MemoryTokenStore()..accessToken = 'expired'..refreshToken = 'saved';
+    final network = _DelayedRefresh();
+    final client = apiClient(network, store);
+    final pending = expectLater(client.get('/api/v1/users/me'), throwsA(isA<SessionExpiredException>()));
+    await network.started.future;
+    await ApiAuthRepository(client).signOut();
+    network.result.complete(tokenResponse);
+    await pending;
+    expect(store.accessToken, isNull);
+    expect(store.refreshToken, isNull);
+  });
+
   test('교회 공통 설정은 방송 ID 없이 조회하고 저장·해제한다', () async {
     final transport = FakeHttpTransport([
       jsonResponse(200, {'has_entry_password': false}),
@@ -583,4 +633,19 @@ class FakeHttpTransport implements HttpTransport {
 
   @override
   void close() {}
+}
+
+class _DelayedRefresh extends FakeHttpTransport {
+  _DelayedRefresh() : super([]);
+  final started = Completer<void>();
+  final result = Completer<HttpTransportResponse>();
+
+  @override
+  Future<HttpTransportResponse> send({
+    required String method, required Uri uri, required Map<String,String> headers, List<int>? bodyBytes,
+  }) async {
+    if (method == 'GET') return jsonResponse(401, {});
+    started.complete();
+    return result.future;
+  }
 }

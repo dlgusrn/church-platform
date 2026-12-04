@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'app/app.dart';
 import 'app/app_state.dart';
 import 'core/auth/api_auth_repository.dart';
+import 'core/auth/last_church_store.dart';
 import 'core/auth/mock_auth_repository.dart';
 import 'core/mock/mock_app_data_store.dart';
 import 'core/network/api_client.dart';
@@ -58,6 +59,7 @@ Future<void> main() async {
     );
     appState = AppState(
       authRepository: ApiAuthRepository(client),
+      lastChurchStore: LastChurchStore(baseUri.toString()),
       churchRepository: ApiChurchRepository(client),
       membershipRepository: ApiMembershipRepository(client),
       roleRepository: ApiRoleRepository(client),
@@ -69,6 +71,6 @@ Future<void> main() async {
     );
     client.onSessionExpired = appState.handleSessionExpired;
   }
-  await appState.restoreSession();
   runApp(ChurchApp(appState: appState));
+  await appState.restoreSession();
 }

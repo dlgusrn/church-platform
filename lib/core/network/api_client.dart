@@ -21,6 +21,20 @@ class ApiClient {
   final TokenStore tokenStore;
   SessionExpiredCallback? onSessionExpired;
   Future<bool>? _refreshOperation;
+  int _sessionGeneration = 0;
+  Future<void> _storageQueue = Future<void>.value();
+
+  Future<void> _store(Future<void> Function() operation) {
+    final result = _storageQueue.then((_) => operation());
+    _storageQueue = result.catchError((Object _) {});
+    return result;
+  }
+
+  Future<void> clearSession() {
+    _sessionGeneration++;
+    _refreshOperation = null;
+    return _store(tokenStore.clear);
+  }
 
   Future<dynamic> get(String path) => request('GET', path);
   Future<dynamic> post(String path, {Map<String, dynamic>? body}) =>
@@ -52,6 +66,7 @@ class ApiClient {
     bool authenticated = true,
     bool retryAfterRefresh = true,
   }) async {
+    final generation = _sessionGeneration;
     Uri? requestUri;
     try {
       requestUri = _resolve(path);
@@ -69,11 +84,16 @@ class ApiClient {
       );
       _debugLog('[API] $method $requestUri -> ${response.statusCode}');
       if (response.statusCode == 401 && authenticated && retryAfterRefresh) {
-        if (await _refresh()) {
+        if (generation != _sessionGeneration) throw const SessionExpiredException();
+        final refreshed = await _refresh();
+        if (generation != _sessionGeneration) throw const SessionExpiredException();
+        if (refreshed) {
           return await request(
             method,
             path,
             body: body,
+            rawBytes: rawBytes,
+            contentType: contentType,
             authenticated: true,
             retryAfterRefresh: false,
           );
@@ -120,14 +140,20 @@ class ApiClient {
     return transport.send(method: method, uri: uri, headers: {'Accept': '*/*', if (token != null) 'Authorization': 'Bearer $token'});
   }
 
-  Future<void> saveTokens(dynamic json) async {
+  Future<void> saveTokens(dynamic json) {
+    _sessionGeneration++;
+    _refreshOperation = null;
+    return _writeTokens(json);
+  }
+
+  Future<void> _writeTokens(dynamic json) async {
     final map = _map(json);
     final access = map['access_token'];
     final refresh = map['refresh_token'];
     if (access is! String || refresh is! String) {
       throw const ApiException(statusCode: 0, message: '인증 응답 형식이 올바르지 않습니다.');
     }
-    await tokenStore.writeTokens(accessToken: access, refreshToken: refresh);
+    await _store(() => tokenStore.writeTokens(accessToken: access, refreshToken: refresh));
   }
 
   Future<bool> _refresh() {
@@ -135,10 +161,13 @@ class ApiClient {
     if (existing != null) return existing;
     final operation = _performRefresh();
     _refreshOperation = operation;
-    return operation.whenComplete(() => _refreshOperation = null);
+    return operation.whenComplete(() {
+      if (identical(_refreshOperation, operation)) _refreshOperation = null;
+    });
   }
 
   Future<bool> _performRefresh() async {
+    final generation = _sessionGeneration;
     final refreshToken = await tokenStore.readRefreshToken();
     if (refreshToken == null) return false;
     final uri = _resolve('/api/v1/auth/refresh');
@@ -154,17 +183,21 @@ class ApiClient {
         bodyBytes: utf8.encode(jsonEncode({'refresh_token': refreshToken})),
       );
       _debugLog('[API] POST $uri -> ${response.statusCode}');
-      if (response.statusCode < 200 || response.statusCode >= 300) return false;
-      await saveTokens(_decode(response.body));
+      if (generation != _sessionGeneration || response.statusCode == 401) return false;
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(statusCode: response.statusCode, message: '로그인을 갱신하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      }
+      await _writeTokens(_decode(response.body));
       return true;
-    } catch (error) {
-      _debugLog('[API ERROR] POST $uri ${error.runtimeType}: $error');
-      return false;
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw const ApiException(statusCode: 0, message: '로그인 정보를 확인하지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요.');
     }
   }
 
   Future<void> _expireSession() async {
-    await tokenStore.clear();
+    await clearSession();
     await onSessionExpired?.call();
     throw const SessionExpiredException();
   }
