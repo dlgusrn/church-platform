@@ -68,10 +68,28 @@ void main() {
     expect(find.text('방송 입장'), findsNothing);
   });
 
+  testWidgets('홈에서 3초 뒤 시작한 방송을 표시한다', (tester) async {
+    final store = MockAppDataStore();
+    final user = store.userById('user-a')!;
+    final member = user.approvedMemberships.first;
+    final source = _WatchRepository();
+    final state = _state(store, user, member, repository: source)
+      ..homeContent = await source.getHomeContent(member.church.id);
+    await tester.pumpWidget(
+      AppScope(state: state, child: const MaterialApp(home: HomeScreen())),
+    );
+    source.live = _watchLive(member.church.id, 'first');
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byType(LiveCard), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.byType(LiveCard), findsOneWidget);
+  });
+
   testWidgets('시청 중 종료되면 재생 화면을 닫고 홈 방송 카드도 갱신한다', (tester) async {
     final source = await _watch(tester);
     source.live = null;
-    await tester.pump(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 3));
     await tester.pump();
     expect(find.text('생방송이 종료되었습니다.'), findsOneWidget);
     await tester.tap(find.text('돌아가기'));
@@ -82,7 +100,7 @@ void main() {
   testWidgets('조회 실패는 종료로 처리하지 않고 재시도하면 안내가 사라진다', (tester) async {
     final source = await _watch(tester);
     source.fail = true;
-    await tester.pump(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 3));
     await tester.pump();
     expect(find.text('생방송이 종료되었습니다.'), findsNothing);
     source.fail = false;

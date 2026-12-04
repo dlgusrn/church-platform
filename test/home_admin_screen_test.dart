@@ -103,6 +103,29 @@ void main() {
     expect(find.byTooltip('예배시간 등록'), findsOneWidget);
   });
 
+  testWidgets('목록에서 예정 방송 시작, 종료, 재시작을 바로 처리한다', (tester) async {
+    final repository = RecordingHomeRepository()
+      ..broadcasts.add(_broadcast('first', LiveBroadcastStatus.scheduled));
+    final state = createAdminState(repository);
+    await tester.pumpWidget(
+      AppScope(
+        state: state,
+        child: const MaterialApp(home: LiveBroadcastAdminScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final step in [
+      ('방송 시작', '방송 중'),
+      ('방송 종료', '종료'),
+      ('다시 시작', '방송 중'),
+    ]) {
+      await tester.tap(find.text(step.$1));
+      await tester.pumpAndSettle();
+      expect(find.text(step.$2), findsOneWidget);
+      expect(find.byType(LiveBroadcastEditorScreen), findsNothing);
+    }
+  });
+
   testWidgets('LIVE 관리 목록은 모든 status를 text label로 표시한다', (tester) async {
     final repository = RecordingHomeRepository()
       ..broadcasts.addAll([
@@ -320,6 +343,16 @@ class RecordingHomeRepository implements HomeRepository {
     );
     broadcasts.add(broadcast);
     return broadcast;
+  }
+
+  @override
+  Future<LiveBroadcast> setLiveStatus(
+    String churchId,
+    String broadcastId,
+    LiveBroadcastStatus status,
+  ) async {
+    final index = broadcasts.indexWhere((b) => b.id == broadcastId);
+    return broadcasts[index] = _broadcast(broadcastId, status);
   }
 
   @override

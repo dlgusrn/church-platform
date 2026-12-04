@@ -1,3 +1,5 @@
+const livePollInterval = Duration(seconds: 3);
+
 enum LiveBroadcastStatus { scheduled, live, ended }
 
 enum LiveWorshipType { day, night, prayer11, special, custom }

@@ -118,6 +118,23 @@ class MockHomeRepository implements HomeRepository {
   }
 
   @override
+  Future<LiveBroadcast> setLiveStatus(
+    String churchId,
+    String broadcastId,
+    LiveBroadcastStatus status,
+  ) async {
+    final item = _churchBroadcasts(churchId).firstWhere((b) => b.id == broadcastId);
+    return updateLiveBroadcast(churchId, broadcastId, LiveBroadcastDraft(
+      worshipType: item.worshipType,
+      customWorshipName: item.customWorshipName,
+      broadcastDate: item.broadcastDate,
+      titleOverride: item.titleOverride,
+      youtubeUrl: item.youtubeUrl,
+      status: status,
+    ));
+  }
+
+  @override
   Future<LiveBroadcast> updateLiveBroadcast(
     String churchId,
     String broadcastId,

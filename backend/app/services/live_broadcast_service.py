@@ -120,6 +120,9 @@ class LiveBroadcastService:
         if broadcast is None:
             raise NotFoundError("Live broadcast not found")
         values = request.model_dump(exclude_unset=True)
+        if (values.get("status") is LiveBroadcastStatus.LIVE
+                and broadcast.status is not LiveBroadcastStatus.LIVE):
+            values.setdefault("started_at", datetime.now(UTC))
         if "youtube_url" in values:
             values["youtube_url"] = validate_youtube_url(values["youtube_url"])
         for field, value in values.items():

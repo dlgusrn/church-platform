@@ -54,7 +54,7 @@ class _LivePlayerScreenState extends State<LivePlayerScreen>
   void _start() {
     _timer?.cancel();
     if (_finished != null) return;
-    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _check());
+    _timer = Timer.periodic(livePollInterval, (_) => _check());
     _check();
   }
 

@@ -251,6 +251,7 @@ def test_current_live_returns_only_live_status_and_isolated_by_church(
         json={
             "worship_type": "special",
             "title_override": "현재 생방송",
+            "started_at": "2020-01-01T00:00:00Z",
             "broadcast_date": date.today().isoformat(),
             "youtube_url": "https://youtu.be/live",
             "status": "live",
@@ -259,6 +260,16 @@ def test_current_live_returns_only_live_status_and_isolated_by_church(
     assert client.get(current_url, headers=headers).json()["id"] == live["id"]
     client.patch(f"{url}/{live['id']}", headers=headers, json={"status": "ended"})
     assert client.get(current_url, headers=headers).json() is None
+    restarted = client.patch(
+        f"{url}/{live['id']}", headers=headers, json={"status": "live"}
+    )
+    assert restarted.status_code == 200, restarted.text
+    data = restarted.json()
+    assert data["started_at"] != live["started_at"]
+    assert data["ended_at"] is None
+    assert data["youtube_url"] == live["youtube_url"]
+    assert data["display_title"] == live["display_title"]
+    assert client.get(current_url, headers=headers).json()["id"] == live["id"]
     assert second["id"] != first["id"]
 
     assert client.get(

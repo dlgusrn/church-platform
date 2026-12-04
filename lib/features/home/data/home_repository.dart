@@ -27,6 +27,11 @@ abstract interface class HomeRepository {
     String churchId,
     LiveBroadcastDraft draft,
   );
+  Future<LiveBroadcast> setLiveStatus(
+    String churchId,
+    String broadcastId,
+    LiveBroadcastStatus status,
+  );
   Future<LiveBroadcast> updateLiveBroadcast(
     String churchId,
     String broadcastId,

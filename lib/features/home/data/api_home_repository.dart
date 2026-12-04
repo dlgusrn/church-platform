@@ -84,6 +84,19 @@ class ApiHomeRepository implements IndependentHomeSections {
   );
 
   @override
+  Future<LiveBroadcast> setLiveStatus(
+    String churchId,
+    String broadcastId,
+    LiveBroadcastStatus status,
+  ) => _requestOne(
+    () => client.patch(
+      '/api/v1/churches/$churchId/live-broadcasts/$broadcastId',
+      body: {'status': status.name},
+    ),
+    _live,
+  );
+
+  @override
   Future<LiveBroadcast> updateLiveBroadcast(
     String churchId,
     String broadcastId,

@@ -25,7 +25,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    timer = Timer.periodic(const Duration(seconds: 45), (_) {
+    timer = Timer.periodic(livePollInterval, (_) {
       if (foreground && mounted && ModalRoute.of(context)?.isCurrent == true) {
         AppScope.of(context).refreshLive();
       }
