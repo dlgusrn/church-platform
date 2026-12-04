@@ -7,6 +7,7 @@ import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../shared/widgets/overflow_only_scroll_physics.dart';
 import '../../church/presentation/membership_admin_screen.dart';
+import '../../church/presentation/role_admin_screen.dart';
 import '../../church/presentation/membership_status_screen.dart';
 import '../../church/presentation/membership_status_view.dart';
 import '../../home/presentation/live_broadcast_admin_screen.dart';
@@ -28,6 +29,7 @@ class MoreScreen extends StatelessWidget {
     final permissions = state.effectivePermissions.toList()
       ..sort((a, b) => a.code.compareTo(b.code));
     final hasManagement = state.hasAny({
+      AppPermission.roleView,
       AppPermission.memberView,
       AppPermission.scheduleManage,
       AppPermission.liveManage,
@@ -106,6 +108,22 @@ class MoreScreen extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const MembershipAdminScreen(),
+                        ),
+                      ),
+                    ),
+                  if (state.has(AppPermission.roleView))
+                    _MoreMenuItem(
+                      icon: Icons.admin_panel_settings_outlined,
+                      title: '역할 및 권한 관리',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => RoleAdminScreen(
+                            repository: state.roleRepository,
+                            churchId: membership.church.id,
+                            churchName: membership.church.name,
+                            ownRoleId: membership.role?.id,
+                            allowed: state.effectivePermissions,
+                          ),
                         ),
                       ),
                     ),

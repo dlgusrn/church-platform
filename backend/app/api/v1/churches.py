@@ -15,9 +15,10 @@ from app.schemas.membership import (
     MembershipResponse,
     PendingMembershipResponse,
 )
-from app.schemas.role import RoleResponse
+from app.schemas.role import RoleResponse, RoleWrite
 from app.services.church_service import ChurchService
 from app.services.membership_service import MembershipService
+from app.services.role_service import RoleService
 
 router = APIRouter()
 
@@ -112,3 +113,34 @@ def list_roles(
     session: DatabaseSession,
 ) -> list[RoleResponse]:
     return ChurchService(session).list_roles(church_id)
+
+
+@router.post("/{church_id}/roles", status_code=status.HTTP_201_CREATED)
+def create_role(
+    church_id: int,
+    request: RoleWrite,
+    current_user: CurrentUser,
+    session: DatabaseSession,
+) -> RoleResponse:
+    return RoleService(session, church_id, current_user.id).save(request)
+
+
+@router.put("/{church_id}/roles/{role_id}")
+def update_role(
+    church_id: int,
+    role_id: int,
+    request: RoleWrite,
+    current_user: CurrentUser,
+    session: DatabaseSession,
+) -> RoleResponse:
+    return RoleService(session, church_id, current_user.id).save(request, role_id)
+
+
+@router.delete("/{church_id}/roles/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_role(
+    church_id: int,
+    role_id: int,
+    current_user: CurrentUser,
+    session: DatabaseSession,
+) -> None:
+    RoleService(session, church_id, current_user.id).delete(role_id)

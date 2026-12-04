@@ -436,3 +436,66 @@ def test_approved_directory_search_and_pages(client: TestClient, scenario: Scena
     for offset, user in enumerate([scenario.admin, scenario.applicant]):
         page = client.get(url, headers=admin, params={"offset": offset, "limit": 1}).json()
         assert [m["user"]["id"] for m in page] == [user.id]
+
+
+def test_custom_role_lifecycle_and_member_overrides(client, scenario):
+    base = f"/api/v1/churches/{scenario.church.id}"
+    roles = base + "/roles"
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    data = {"name": "  방송팀  ", "permissions": ["notice.view", "live.manage"]}
+    created = client.post(roles, headers=admin, json=data)
+    assert created.status_code == 201, created.text
+    role = created.json()
+    assert role["name"] == "방송팀" and not role["is_system"]
+    url = f"{roles}/{role['id']}"
+    assert client.post(roles, headers=admin, json=data).status_code == 409
+    join = client.post(base + "/memberships", headers=member).json()
+    mid = join["membership_id"]
+    assigned = client.post(f"{base}/memberships/{mid}/approve", headers=admin, json={
+        "role_id": role["id"], "granted_permissions": ["schedule.view"],
+        "denied_permissions": ["notice.view"],
+    })
+    assert assigned.status_code == 200
+    changed = client.put(url, headers=admin, json={
+        "name": "공지팀", "permissions": ["notice.view", "notice.create"]
+    })
+    assert changed.status_code == 200
+    assert changed.json()["code"] == role["code"]
+    effective = client.get(f"/api/v1/memberships/{mid}/permissions", headers=member).json()
+    assert effective["effective_permissions"] == ["notice.create", "schedule.view"]
+    assert client.delete(url, headers=admin).status_code == 409
+    assert client.put(url, headers=member, json=data).status_code == 403
+    assert client.patch(f"{base}/memberships/{mid}/permissions", headers=admin, json={
+        "role_id": scenario.member_role.id, "granted_permissions": [], "denied_permissions": [],
+    }).status_code == 200
+    assert client.delete(url, headers=admin).status_code == 204
+    assert role["id"] not in [r["id"] for r in client.get(roles, headers=admin).json()]
+
+
+def test_role_management_boundaries(client, scenario, mysql_session):
+    roles = f"/api/v1/churches/{scenario.church.id}/roles"
+    admin = scenario.headers(scenario.admin)
+    data = {"name": "팀장", "permissions": []}
+    other = Role(church_id=scenario.other_church.id, name="타 교회", code="team")
+    mysql_session.add(other)
+    mysql_session.commit()
+    for role_id in (scenario.member_role.id, other.id):
+        url = f"{roles}/{role_id}"
+        assert client.put(url, headers=admin, json=data).status_code == 404
+        assert client.delete(url, headers=admin).status_code == 404
+    for invalid in ({"name": "  "}, {"name": "가" * 101}, {"permissions": ["unknown"]}):
+        assert client.post(roles, headers=admin, json=data | invalid).status_code == 422
+    created = client.post(roles, headers=admin, json=data | {
+        "permissions": ["role.view", "role.manage"]
+    }).json()
+    member = scenario.headers(scenario.applicant)
+    memberships = roles.removesuffix("/roles") + "/memberships"
+    mid = client.post(memberships, headers=member).json()["membership_id"]
+    assert client.post(f"{memberships}/{mid}/approve", headers=admin, json={
+        "role_id": created["id"], "granted_permissions": [], "denied_permissions": [],
+    }).status_code == 200
+    assert client.put(f"{roles}/{created['id']}", headers=member, json=data).status_code == 403
+    assert client.post(roles, headers=member, json={
+        "name": "관리팀", "permissions": ["church.manage"]
+    }).status_code == 403
