@@ -144,6 +144,7 @@ class ApiHomeRepository implements IndependentHomeSections {
       titleOverride: map['title_override'] as String?,
       displayTitle: map['display_title'] as String,
       youtubeUrl: map['youtube_url'] as String,
+      hasEntryPassword: map['has_entry_password'] == true,
       status: _status(map['status']),
       startedAt: map['started_at'] == null
           ? null
@@ -184,6 +185,8 @@ class ApiHomeRepository implements IndependentHomeSections {
     'broadcast_date': _date(draft.broadcastDate),
     'title_override': draft.titleOverride,
     'youtube_url': draft.youtubeUrl,
+    if (draft.removeEntryPassword || draft.entryPassword != null)
+      'entry_password': draft.removeEntryPassword ? null : draft.entryPassword,
     'status': draft.status.name,
   };
 

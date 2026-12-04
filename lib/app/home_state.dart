@@ -4,7 +4,6 @@ class HomeSections {
   final errors = <String, String>{};
   final _requests = <String, int>{};
   List<VideoItem>? videos;
-  bool _polling = false;
   int _sequence = 0;
 
   final _pending = <String>{};
@@ -73,13 +72,9 @@ class HomeSections {
 
   Future<void> refreshLive(AppState app) async {
     final id = app.currentChurchMembership?.church.id;
-    if (id == null || _polling || loading('live')) return;
-    _polling = true;
-    try {
-      await _live(app, id, app._homeLoadGeneration);
-    } finally {
-      _polling = false;
-    }
+    // Pending requests are scoped to the current church and cleared on switch.
+    if (id == null || loading('live')) return;
+    await _live(app, id, app._homeLoadGeneration);
   }
 
   Future<void> load(AppState app, ChurchMembership membership, int generation) async {

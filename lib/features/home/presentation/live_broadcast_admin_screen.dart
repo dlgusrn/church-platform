@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../app/app_scope.dart';
 import '../../../core/permission/app_permission.dart';
@@ -109,6 +110,8 @@ class LiveBroadcastEditorScreen extends StatefulWidget {
 class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
   late final TextEditingController _title;
   late final TextEditingController _url;
+  final _password = TextEditingController();
+  bool _removePassword = false;
   late final TextEditingController _customWorshipName;
   late DateTime _date;
   late LiveWorshipType _worshipType;
@@ -134,6 +137,7 @@ class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
   void dispose() {
     _title.dispose();
     _url.dispose();
+    _password.dispose();
     _customWorshipName.dispose();
     super.dispose();
   }
@@ -150,6 +154,12 @@ class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
 
   Future<void> _save() async {
     if (_saving) return;
+    if (!_removePassword &&
+        _password.text.isNotEmpty &&
+        _password.text.length != 6) {
+      setState(() => _error = '입장 비밀번호는 숫자 6자리로 입력해주세요.');
+      return;
+    }
     if (_url.text.trim().isEmpty ||
         (_worshipType == LiveWorshipType.custom &&
             _customWorshipName.text.trim().isEmpty)) {
@@ -174,6 +184,8 @@ class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
           broadcastDate: _date,
           titleOverride: _title.text.trim().isEmpty ? null : _title.text.trim(),
           youtubeUrl: _url.text.trim(),
+          entryPassword: _password.text.isEmpty ? null : _password.text,
+          removeEntryPassword: _removePassword,
           status: _status,
         ),
         broadcastId: widget.broadcast?.id,
@@ -258,6 +270,39 @@ class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
                 hintText: 'https://www.youtube.com/...',
               ),
             ),
+            const SizedBox(height: AppSpacing.xl),
+            const _LiveFieldLabel('방송 입장 비밀번호 (선택)'),
+            TextField(
+              controller: _password,
+              enabled: !_saving && !_removePassword,
+              obscureText: true,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(6),
+              ],
+              decoration: InputDecoration(
+                hintText: '숫자 6자리',
+                helperMaxLines: 3,
+                helperText: _removePassword
+                    ? '저장하면 시청 권한이 있는 사용자만 입장할 수 있습니다.'
+                    : widget.broadcast?.hasEntryPassword == true
+                    ? '비워 두면 기존 비밀번호가 유지됩니다. 변경하려면 새 번호를 입력하세요.'
+                    : '설정하면 시청 권한이 없는 교회 회원도 비밀번호로 입장할 수 있습니다.',
+              ),
+            ),
+            if (widget.broadcast?.hasEntryPassword == true)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('기존 비밀번호 해제'),
+                value: _removePassword,
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(() {
+                        _removePassword = value ?? false;
+                        if (_removePassword) _password.clear();
+                      }),
+              ),
             const SizedBox(height: AppSpacing.xl),
             const _LiveFieldLabel('상태'),
             DropdownButtonFormField<LiveBroadcastStatus>(

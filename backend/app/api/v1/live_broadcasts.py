@@ -1,24 +1,44 @@
-from fastapi import APIRouter, status
+from fastapi import APIRouter, HTTPException, status
 
-from app.dependencies.auth import DatabaseSession
-from app.dependencies.permissions import ChurchMembershipRequired, LiveManagePermission
+from app.dependencies.auth import CurrentUser, DatabaseSession
+from app.dependencies.permissions import LiveManagePermission
 from app.schemas.live_broadcast import (
+    LiveEntryRequest,
+    LiveEntryResponse,
     LiveBroadcastCreateRequest,
     LiveBroadcastResponse,
     LiveBroadcastUpdateRequest,
 )
 from app.services.live_broadcast_service import LiveBroadcastService
+from app.services.live_entry_limit import LiveEntryLimit
 
 router = APIRouter()
+_entry_limit = LiveEntryLimit()
 
 
 @router.get("/current", response_model=LiveBroadcastResponse | None)
 def get_current_live_broadcast(
     church_id: int,
-    _membership: ChurchMembershipRequired,
+    current_user: CurrentUser,
     session: DatabaseSession,
 ) -> LiveBroadcastResponse | None:
-    return LiveBroadcastService(session).current(church_id)
+    return LiveBroadcastService(session).current(church_id, current_user.id)
+
+
+@router.post("/{broadcast_id}/enter", response_model=LiveEntryResponse)
+def enter_live_broadcast(
+    church_id: int,
+    broadcast_id: int,
+    request: LiveEntryRequest,
+    current_user: CurrentUser,
+    session: DatabaseSession,
+) -> LiveEntryResponse:
+    if not _entry_limit.allow(current_user.id, broadcast_id):
+        raise HTTPException(status_code=429, detail="입장 요청이 많습니다. 1분 후 다시 시도해주세요.")
+    url = LiveBroadcastService(session).enter(
+        church_id, broadcast_id, current_user.id, request.password
+    )
+    return LiveEntryResponse(youtube_url=url)
 
 
 @router.get("", response_model=list[LiveBroadcastResponse])

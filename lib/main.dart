@@ -18,7 +18,7 @@ import 'features/church/data/mock_church_repository.dart';
 import 'features/church/data/mock_membership_repository.dart';
 import 'features/home/data/mock_home_repository.dart';
 import 'features/home/data/api_home_repository.dart';
-import 'features/live/data/mock_live_access_service.dart';
+import 'features/live/data/api_live_access_service.dart';
 import 'features/notices/data/api_notice_repository.dart';
 import 'features/notices/data/mock_notice_repository.dart';
 import 'features/popup_notices/data/api_popup_notice_repository.dart';
@@ -30,13 +30,14 @@ Future<void> main() async {
   late final AppState appState;
   if (kDebugMode && ApiConfig.useMockRepositories) {
     final store = MockAppDataStore();
+    final home = MockHomeRepository();
     appState = AppState(
       authRepository: MockAuthRepository(store),
       churchRepository: MockChurchRepository(store),
       membershipRepository: MockMembershipRepository(store),
       roleRepository: MockRoleRepository(store),
-      homeRepository: MockHomeRepository(),
-      liveAccessService: MockLiveAccessService(),
+      homeRepository: home,
+      liveAccessService: home.liveAccess,
       noticeRepository: MockNoticeRepository(),
       videoRepository: MockVideoRepository(),
     );
@@ -61,7 +62,7 @@ Future<void> main() async {
       membershipRepository: ApiMembershipRepository(client),
       roleRepository: ApiRoleRepository(client),
       homeRepository: ApiHomeRepository(client),
-      liveAccessService: MockLiveAccessService(),
+      liveAccessService: ApiLiveAccessService(client),
       noticeRepository: ApiNoticeRepository(client),
       videoRepository: ApiVideoRepository(client),
       popupNoticeRepository: ApiPopupNoticeRepository(client),

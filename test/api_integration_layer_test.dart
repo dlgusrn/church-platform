@@ -13,10 +13,28 @@ import 'package:church_app/features/church/data/api_membership_repository.dart';
 import 'package:church_app/features/church/data/membership_repository.dart';
 import 'package:church_app/features/home/data/api_home_repository.dart';
 import 'package:church_app/features/home/domain/home_models.dart';
+import 'package:church_app/features/live/data/api_live_access_service.dart';
 import 'package:church_app/features/video/data/api_video_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('LIVE 입장 비밀번호는 요청 본문으로 전송하고 응답 주소로 재생한다', () async {
+    final transport = FakeHttpTransport([
+      jsonResponse(200, {'youtube_url': 'https://youtu.be/example'}),
+    ]);
+    final service = ApiLiveAccessService(
+      apiClient(transport, MemoryTokenStore()..accessToken = 'access'),
+    );
+    final grant = await service.verifyPassword(
+      churchId: '2', liveId: '7', password: '012345',
+    );
+    final request = transport.requests.single;
+    expect(request.uri.path, '/api/v1/churches/2/live-broadcasts/7/enter');
+    expect(request.uri.query, isEmpty);
+    expect(jsonDecode(request.body!), {'password': '012345'});
+    expect(grant?.youtubeUrl, 'https://youtu.be/example');
+  });
+
   test('한글이 포함된 JSON request body를 UTF-8 bytes로 전송한다', () async {
     final transport = FakeHttpTransport([
       jsonResponse(201, {'id': 1}),

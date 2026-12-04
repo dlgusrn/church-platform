@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../home/domain/home_models.dart';
 import '../data/live_access_service.dart';
@@ -122,15 +123,34 @@ class _LivePasswordScreenState extends State<LivePasswordScreen> {
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
+    if (_controller.text.length != 6) {
+      setState(() => _error = '숫자 6자리를 입력해주세요.');
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _submitting = true;
       _error = null;
     });
-    final grant = await widget.accessService.verifyPassword(
-      liveId: widget.live.id,
-      password: _controller.text,
-    );
+    LiveAccessGrant? grant;
+    try {
+      grant = await widget.accessService.verifyPassword(
+        churchId: widget.live.churchId,
+        liveId: widget.live.id,
+        password: _controller.text,
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = error is ApiException
+              ? error.message
+              : '방송에 입장하지 못했습니다. 다시 시도해주세요.';
+        });
+      }
+      return;
+    }
     if (!mounted) return;
     setState(() => _submitting = false);
     if (grant == null) {

@@ -23,6 +23,7 @@ class CollectionDetail extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('영상 모음')),
     body: PagedList<VideoItem>(
+      itemId: (item) => item.id,
       fetch: (offset, limit) => repo.page(collection.churchId,
           filters: VideoFilters(collectionId: collection.id), offset: offset, limit: limit),
       header: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

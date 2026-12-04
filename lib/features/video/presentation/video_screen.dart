@@ -98,6 +98,7 @@ class _VideoScreenState extends State<VideoScreen> {
       body: repo == null || id == null
           ? const _Empty(filtered: false)
           : PagedList<VideoItem>(
+              itemId: (item) => item.id,
               key: ValueKey((id, revision)),
               fetch: (offset, limit) => repo.page(id, filters: selected,
                   offset: offset, limit: limit),

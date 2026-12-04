@@ -623,6 +623,7 @@ void main() {
     expect(pending!.effectivePermissions, isEmpty);
     expect(fixture.state.has(AppPermission.liveAccess), isFalse);
     final grant = await fixture.state.liveAccessService.verifyPassword(
+      churchId: pending.church.id,
       liveId: 'pending-live',
       password: '123456',
     );

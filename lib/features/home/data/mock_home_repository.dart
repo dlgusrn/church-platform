@@ -1,7 +1,9 @@
+import '../../live/data/mock_live_access_service.dart';
 import '../domain/home_models.dart';
 import 'home_repository.dart';
 
 class MockHomeRepository implements HomeRepository {
+  final liveAccess = MockLiveAccessService();
   final Map<String, List<WorshipSchedule>> _schedules = {};
   final Map<String, List<LiveBroadcast>> _broadcasts = {};
 
@@ -19,6 +21,7 @@ class MockHomeRepository implements HomeRepository {
             broadcastDate: DateTime.now(),
             displayTitle: '개발 테스트 생방송',
             youtubeUrl: 'https://youtu.be/mock-youtube-id',
+            hasEntryPassword: true,
             status: LiveBroadcastStatus.live,
           ),
         ],
@@ -92,6 +95,7 @@ class MockHomeRepository implements HomeRepository {
     LiveBroadcastDraft draft,
   ) async {
     final item = _liveFromDraft(
+      creating: true,
       id: 'live-${_churchBroadcasts(churchId).length + 1}',
       churchId: churchId,
       draft: draft,
@@ -142,6 +146,7 @@ class MockHomeRepository implements HomeRepository {
   );
 
   LiveBroadcast _liveFromDraft({
+    bool creating = false,
     required String id,
     required String churchId,
     required LiveBroadcastDraft draft,
@@ -158,6 +163,10 @@ class MockHomeRepository implements HomeRepository {
       titleOverride: draft.titleOverride,
       displayTitle: title,
       youtubeUrl: draft.youtubeUrl,
+      hasEntryPassword: liveAccess.configure(
+        churchId, id, draft.entryPassword,
+        remove: draft.removeEntryPassword, creating: creating,
+      ),
       status: draft.status,
     );
   }

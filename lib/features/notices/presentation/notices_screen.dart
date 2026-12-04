@@ -54,6 +54,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
         ],
       ),
       body: PagedList<Notice>(
+        itemId: (item) => item.id,
         key: ValueKey((state.activeMembership?.id, revision)),
         fetch: (offset, limit) => state.has(AppPermission.noticeView)
             ? state.noticeRepository.page(state.activeMembership!.church.id,

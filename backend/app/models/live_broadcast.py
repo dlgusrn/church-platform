@@ -35,6 +35,7 @@ class LiveBroadcast(TimestampMixin, Base):
     )
     custom_worship_name: Mapped[str | None] = mapped_column(String(100))
     title_override: Mapped[str | None] = mapped_column(String(200))
+    entry_password_hash: Mapped[str | None] = mapped_column(String(255))
     youtube_url: Mapped[str] = mapped_column(String(500), nullable=False)
     status: Mapped[LiveBroadcastStatus] = mapped_column(
         Enum(

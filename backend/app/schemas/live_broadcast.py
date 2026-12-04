@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Self
+from typing import Annotated, Self
 import re
 from urllib.parse import parse_qs, urlparse
 
@@ -28,7 +28,19 @@ def validate_youtube_url(value: str) -> str:
     return normalized
 
 
+EntryPassword = Annotated[str, Field(pattern=r"^[0-9]{6}$", min_length=6, max_length=6)]
+
+
+class LiveEntryRequest(BaseModel):
+    password: EntryPassword = Field(repr=False)
+
+
+class LiveEntryResponse(BaseModel):
+    youtube_url: str
+
+
 class _LiveWorshipTypeFields(BaseModel):
+    entry_password: EntryPassword | None = Field(default=None, repr=False)
     worship_type: LiveWorshipType | None = None
     custom_worship_name: str | None = Field(default=None, max_length=100)
 
@@ -99,6 +111,7 @@ class LiveBroadcastUpdateRequest(_LiveWorshipTypeFields):
 
 
 class LiveBroadcastResponse(BaseModel):
+    has_entry_password: bool
     id: int
     church_id: int
     broadcast_date: date

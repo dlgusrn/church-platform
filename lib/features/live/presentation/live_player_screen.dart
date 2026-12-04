@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../../video/presentation/video_screen.dart';
 import '../../home/domain/home_models.dart';
 import '../data/live_access_service.dart';
+import '../domain/live_video_id.dart';
+
+export '../domain/live_video_id.dart';
 
 class LivePlayerScreen extends StatelessWidget {
   const LivePlayerScreen._({required this.live, required this.grant});
@@ -26,7 +29,7 @@ class LivePlayerScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final videoId = liveVideoId(live.youtubeUrl);
+    final videoId = liveVideoId(grant.youtubeUrl ?? live.youtubeUrl);
     return Scaffold(
       backgroundColor: const Color(0xFF101514),
       appBar: AppBar(
@@ -68,20 +71,4 @@ class LivePlayerScreen extends StatelessWidget {
       ),
     );
   }
-}
-
-String? liveVideoId(String url) {
-  final uri = Uri.tryParse(url.trim());
-  if (uri == null || !{'https', 'http'}.contains(uri.scheme)) return null;
-  String? id;
-  final segments = uri.pathSegments.where((part) => part.isNotEmpty).toList();
-  if (uri.host == 'youtu.be' && segments.length == 1) {
-    id = segments.first;
-  } else if ({'youtube.com', 'www.youtube.com', 'm.youtube.com'}.contains(uri.host)) {
-    if (uri.path == '/watch') id = uri.queryParameters['v'];
-    if (segments.length == 2 && segments.first == 'live') {
-      id = segments.last;
-    }
-  }
-  return id != null && RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id) ? id : null;
 }

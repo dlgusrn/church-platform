@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import 'page_merge.dart';
+
 /// Fetch one extra row so an exact multiple of the page size needs no empty request.
 class PagedList<T> extends StatefulWidget {
   const PagedList({
     super.key,
     required this.fetch,
     required this.item,
+    required this.itemId,
     required this.empty,
     this.header = const SizedBox.shrink(),
     this.refreshHeader,
@@ -13,6 +16,7 @@ class PagedList<T> extends StatefulWidget {
   });
 
   final Future<List<T>> Function(int offset, int limit) fetch;
+  final Object Function(T value) itemId;
   final Widget Function(T value) item;
   final Widget empty, header;
   final Future<void> Function()? refreshHeader;
@@ -49,16 +53,7 @@ class _PagedListState<T> extends State<PagedList<T>> {
       final page = await widget.fetch(items.length, size + 1);
       if (!mounted || request != generation) return;
       setState(() {
-        // Older servers ignore pagination and return the entire list.
-        if (page.length > size + 1) {
-          items
-            ..clear()
-            ..addAll(page);
-          more = false;
-        } else {
-          items.addAll(page.take(size));
-          more = page.length > size;
-        }
+        more = appendPage(items, page, size, widget.itemId);
         busy = false;
       });
     } catch (_) {
@@ -72,10 +67,12 @@ class _PagedListState<T> extends State<PagedList<T>> {
 
   Widget _footer() {
     if (failed) {
-      return Column(children: [
-        Text(widget.errorMessage),
-        TextButton(onPressed: () => _load(), child: const Text('다시 시도')),
-      ]);
+      return Column(
+        children: [
+          Text(widget.errorMessage),
+          TextButton(onPressed: () => _load(), child: const Text('다시 시도')),
+        ],
+      );
     }
     if (!busy) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -88,7 +85,10 @@ class _PagedListState<T> extends State<PagedList<T>> {
   @override
   Widget build(BuildContext context) => RefreshIndicator(
     onRefresh: () async {
-      await Future.wait([_load(reset: true), if (widget.refreshHeader != null) widget.refreshHeader!()]);
+      await Future.wait([
+        _load(reset: true),
+        if (widget.refreshHeader != null) widget.refreshHeader!(),
+      ]);
     },
     child: ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),

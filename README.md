@@ -70,8 +70,11 @@ Mock 실행에서는 `더보기 → 개발 도구 → 가입 승인 관리`에�
 `member.manage`, `role.view`, `permission.manage` Effective Permission에 따라 노출되며,
 Backend가 매 요청 최종 권한을 다시 검사합니다.
 
-홈/LIVE 데이터와 방송 비밀번호 검증은 아직 Mock Service 경계에 남아 있습니다. 실제
-LIVE/Worship/VOD API 계약이 준비되면 해당 Repository만 교체할 예정입니다.
+홈, 예배 일정, 현재 방송, 영상 목록과 방송 입장 비밀번호 확인은 API에 연결되어 있습니다.
+관리자는 LIVE 등록·수정 화면에서 방송별 숫자 6자리 비밀번호를 설정할 수 있습니다.
+기존 방송 수정 시 빈칸은 유지, 해제 체크는 삭제를 의미합니다. 배포 전에 DB 마이그레이션이 필요합니다.
+
+검증 순서와 후속 작업은 [개발 진행표](STABILITY.md)를 참고하세요.
 
 ## 홈 및 목록 동작
 
