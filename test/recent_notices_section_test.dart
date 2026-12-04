@@ -26,13 +26,17 @@ void main() {
     expect(find.byIcon(Icons.push_pin_outlined), findsOneWidget);
     expect(find.text('홈에 표시되면 안 되는 본문'), findsNothing);
   });
-  testWidgets('최근 공지는 빈 목록을 compact empty state로 표시한다', (tester) async {
+  testWidgets('최근 공지는 빈 목록 안내를 가로 전체에 표시한다', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(body: RecentNoticesSection(notices: [])),
       ),
     );
     expect(find.text('등록된 공지사항이 없습니다.'), findsOneWidget);
+    expect(
+      tester.getSize(find.byType(Card)).width,
+      tester.getSize(find.byType(RecentNoticesSection)).width,
+    );
   });
 }
 

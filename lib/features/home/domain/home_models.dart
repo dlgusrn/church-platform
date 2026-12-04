@@ -17,6 +17,12 @@ extension LiveWorshipTypeLabel on LiveWorshipType {
   };
 }
 
+String formatWorshipTime(int hour, int minute) {
+  final period = hour < 12 ? 'AM' : 'PM';
+  final displayHour = hour % 12 == 0 ? 12 : hour % 12;
+  return '$displayHour:${minute.toString().padLeft(2, '0')} $period';
+}
+
 class WorshipSchedule {
   const WorshipSchedule({
     required this.id,
@@ -37,7 +43,21 @@ class WorshipSchedule {
   final bool isActive;
 
   String get name => title;
-  String get displayTime => time.length >= 5 ? time.substring(0, 5) : time;
+  String get displayTime {
+    final parts = time.split(':');
+    if (parts.length < 2) return time;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null ||
+        minute == null ||
+        hour < 0 ||
+        hour > 23 ||
+        minute < 0 ||
+        minute > 59) {
+      return time;
+    }
+    return formatWorshipTime(hour, minute);
+  }
 }
 
 class WorshipScheduleDraft {

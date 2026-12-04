@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from uuid import uuid4
 
+import httpx
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -31,17 +32,30 @@ class SynologyImportService:
 
     def configured(self) -> bool:
         settings = get_settings()
-        return bool(settings.synology_base_url and settings.synology_username and settings.synology_password and settings.synology_video_root)
+        url = (settings.synology_base_url or "").strip().rstrip("/")
+        root = (settings.synology_video_root or "").strip()
+        return bool(
+            url and url != "https://nas.example.com:5001"
+            and settings.synology_username and settings.synology_password
+            and root and root != "/replace-with-video-root"
+        )
 
     def connection_test(self) -> dict[str, bool]:
-        if not self.configured():
-            return {"configured": False, "reachable": False, "authenticated": False, "root_accessible": False}
+        result = dict(configured=self.configured(), reachable=False,
+                      authenticated=False, root_accessible=False)
+        if not result["configured"]:
+            return result
+        client = self._client()
         try:
-            with self._client() as client:
+            with client:
+                result.update(reachable=True, authenticated=True)
                 client.list_directory(self._root(), limit=1)
-            return {"configured": True, "reachable": True, "authenticated": True, "root_accessible": True}
-        except SynologyError:
-            return {"configured": True, "reachable": False, "authenticated": False, "root_accessible": False}
+                result["root_accessible"] = True
+        except (SynologyError, RequestValidationError, httpx.HTTPError, httpx.InvalidURL,
+                ValueError, TypeError, KeyError, AttributeError):
+            # Keep completed stages without returning provider details to the app.
+            result["reachable"] = result["reachable"] or client.reachable
+        return result
 
     def preview(self, church_id: int, *, offset: int, limit: int = DEFAULT_BATCH_SIZE, snapshot_token: str | None = None, status_filter: str = "all", folder: str | None = None) -> tuple[str, list[dict], dict, list[str], list[str]]:
         if not self.configured():

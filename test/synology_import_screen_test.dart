@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:church_app/app/app_scope.dart';
 import 'package:church_app/app/app_state.dart';
 import 'package:church_app/core/auth/mock_auth_repository.dart';
@@ -15,6 +17,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _SynologyVideoRepository extends MockVideoRepository {
+  final connection = Completer<Map<String, dynamic>>();
+
+  @override
+  Future<Map<String, dynamic>> testSynology(String churchId) =>
+      connection.future;
+
   final imported = <String>[];
   final calls =
       <({String? token, int offset, String status, String? folder})>[];
@@ -218,6 +226,51 @@ Future<void> _chooseStatus(WidgetTester tester, String label) async {
 }
 
 void main() {
+  for (final stage in [
+    'configured',
+    'reachable',
+    'authenticated',
+    'root_accessible',
+    'success',
+    'timeout',
+  ]) {
+    testWidgets('NAS 연결 확인 중 표시 및 결과 안내: $stage', (tester) async {
+      final fixture = _fixture();
+      await tester.pumpWidget(
+        AppScope(
+          state: fixture.state,
+          child: const MaterialApp(home: SynologyImportScreen()),
+        ),
+      );
+      await tester.tap(find.text('연결 확인'));
+      await tester.pump();
+      expect(find.text('연결 확인 중…'), findsOneWidget);
+      expect(find.text('영상 검색'), findsOneWidget);
+      if (stage == 'timeout') {
+        await tester.pump(const Duration(seconds: 31));
+      } else {
+        fixture.video.connection.complete({
+          'configured': stage != 'configured',
+          'reachable': !['configured', 'reachable'].contains(stage),
+          'authenticated': ['root_accessible', 'success'].contains(stage),
+          'root_accessible': stage == 'success',
+        });
+      }
+      await tester.pumpAndSettle();
+      final expected = switch (stage) {
+        'configured' => 'NAS 설정이 필요합니다',
+        'reachable' => 'NAS에 연결하지 못했습니다',
+        'authenticated' => 'NAS 로그인에 실패했습니다',
+        'root_accessible' => '영상 폴더를 열 수 없습니다',
+        'timeout' => '30초 동안 응답이 없습니다',
+        _ => '영상 폴더 접근 가능',
+      };
+      expect(find.textContaining(expected), findsOneWidget);
+      expect(find.textContaining('마지막 확인'), findsOneWidget);
+      expect(find.text('연결 확인'), findsOneWidget);
+    });
+  }
+
   testWidgets(
     'snapshot summary, status/folder filters, selection and import refresh use the existing snapshot',
     (tester) async {

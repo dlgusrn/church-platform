@@ -74,6 +74,29 @@ set +a
 ignore합니다. 현재 실행 환경 정책 때문에 `.env.example` 대신 `environment.example`을
 사용합니다.
 
+### 개발용 Synology 연결
+
+`environment.example`의 NAS 주소와 영상 경로는 예시입니다. 처음 설정할 때만
+`cp -n environment.example .env.local`로 로컬 파일을 준비하고 접근 권한을
+`chmod 600 .env.local`로 제한합니다. 이 파일은 Git에서 제외됩니다.
+
+- `SYNOLOGY_BASE_URL`은 DSM 주소와 포트입니다. 예를 들어 `https://nas.example.org:5001` 형식입니다.
+- `SYNOLOGY_USERNAME`, `SYNOLOGY_PASSWORD`에는 영상 폴더를 읽을 수 있는 NAS 계정을 설정합니다.
+- `SYNOLOGY_VIDEO_ROOT`에는 File Station의 공유 폴더 기준 경로를 지정합니다. 예를 들어 `/video/예배`입니다.
+
+값은 셸 문법에 맞게 따옴표로 감쌉니다. 설정을 바꾸면 기존 서버를 종료한 후
+backend 디렉터리에서 다시 실행합니다.
+
+```bash
+set -a
+source .env.local
+set +a
+.venv/bin/python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+앱의 NAS 영상 가져오기 화면에서 연결 확인을 누르면 설정, File Station 접속, 로그인,
+영상 폴더 조회 중 어느 단계까지 성공했는지 표시합니다.
+
 ### Local playback fixture (development only)
 
 Stage 9-5의 synthetic fixture는 `backend/tests/fixtures/sample.mp4`이며 Git에 추가하지

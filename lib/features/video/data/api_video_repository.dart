@@ -94,11 +94,16 @@ class ApiVideoRepository implements PagedVideoRepository {
   }
 
   @override
-  Future<Map<String, dynamic>> testSynology(String churchId) async => _map(
-    await client.post(
-      '/api/v1/churches/$churchId/videos/synology/connection-test',
-    ),
-  );
+  Future<Map<String, dynamic>> testSynology(String churchId) async {
+    try {
+      return _map(await client.post(
+        '/api/v1/churches/$churchId/videos/synology/connection-test',
+      ));
+    } on ApiException catch (error) {
+      if (error.statusCode == 403) throw const SynologyPermissionException();
+      throw VideoDataException(error.message);
+    }
+  }
   @override
   Future<Map<String, dynamic>> previewSynology(
     String churchId, {

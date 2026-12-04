@@ -140,7 +140,14 @@ class _WorshipScheduleEditorScreenState
   }
 
   Future<void> _pickTime() async {
-    final selected = await showTimePicker(context: context, initialTime: _time);
+    final selected = await showTimePicker(
+      context: context,
+      initialTime: _time,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: false),
+        child: child!,
+      ),
+    );
     if (selected != null && mounted) setState(() => _time = selected);
   }
 
@@ -210,7 +217,7 @@ class _WorshipScheduleEditorScreenState
             Card(
               child: ListTile(
                 enabled: !_saving,
-                title: Text(_time.format(context)),
+                title: Text(formatWorshipTime(_time.hour, _time.minute)),
                 trailing: const Icon(Icons.schedule_outlined),
                 onTap: _pickTime,
               ),

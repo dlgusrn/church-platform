@@ -430,7 +430,7 @@ class RecentNoticesSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       HomeSectionHeader(
         title: '최근 공지사항',

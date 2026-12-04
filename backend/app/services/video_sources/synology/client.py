@@ -44,6 +44,7 @@ class SynologyFileStationClient:
         if not verify:
             logger.warning("Synology TLS verification disabled for development")
         self.http = httpx.Client(timeout=timeout, follow_redirects=False, verify=verify)
+        self.reachable = False
         self._sid: str | None = None
         self._paths: dict[str, str] = {}
         self._versions: dict[str, int] = {}
@@ -66,12 +67,17 @@ class SynologyFileStationClient:
                 # never a NAS file path supplied by a client.
                 self._paths[api] = "/webapi/" + discovered_path.lstrip("/") if not discovered_path.startswith("/webapi/") else discovered_path
                 self._versions[api] = int(entry.get("maxVersion", 1))
+            self.reachable = True
             auth = self._request(self._paths["SYNO.API.Auth"], {"api": "SYNO.API.Auth", "version": str(self._versions["SYNO.API.Auth"]), "method": "login", "account": self.username, "passwd": self.password, "session": "church-platform", "format": "sid"}, authenticated=False)
             sid = auth.get("data", {}).get("sid")
             if not sid: raise SynologyError("Synology authentication failed")
             self._sid = str(sid)
-        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
-            self.close(); raise SynologyError("Synology connection failed") from exc
+        except SynologyError:
+            self.close()
+            raise
+        except (httpx.HTTPError, httpx.InvalidURL, KeyError, TypeError, ValueError, AttributeError) as exc:
+            self.close()
+            raise SynologyError("Synology connection failed") from exc
 
     def list_directory(self, path: str, *, offset: int = 0, limit: int = 500) -> tuple[list[SynologyEntry], int]:
         payload = self._request(self._paths["SYNO.FileStation.List"], {"api": "SYNO.FileStation.List", "version": str(self._versions["SYNO.FileStation.List"]), "method": "list", "folder_path": path, "offset": str(offset), "limit": str(limit), "additional": '["size"]'})
@@ -96,7 +102,7 @@ class SynologyFileStationClient:
         if self._sid and self._paths.get("SYNO.API.Auth"):
             try:
                 self._request(self._paths["SYNO.API.Auth"], {"api": "SYNO.API.Auth", "version": str(self._versions["SYNO.API.Auth"]), "method": "logout", "session": "church-platform"})
-            except (SynologyError, httpx.HTTPError):
+            except (SynologyError, httpx.HTTPError, ValueError, AttributeError):
                 logout_succeeded = False
         self._sid = None
         self.http.close()

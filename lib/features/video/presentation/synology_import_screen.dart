@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
@@ -23,7 +25,9 @@ class _SynologyImportScreenState extends State<SynologyImportScreen> {
   String? notice;
   String? token;
   String? folder;
-  Map<String, dynamic>? connection;
+  bool checking = false;
+  String? checkedAt;
+  String connectionMessage = '연결 상태를 확인해주세요.';
   Map<String, dynamic>? summary;
   List<Map<String, dynamic>> candidates = [];
   List<String> folders = [];
@@ -36,19 +40,52 @@ class _SynologyImportScreenState extends State<SynologyImportScreen> {
   List<Map<String, dynamic>> get _loadedReady =>
       candidates.where(_isReady).toList(growable: false);
 
-  Future<void> test() async {
-    setState(() {
-      loading = true;
-      error = null;
-    });
-    try {
-      connection = await AppScope.of(context).videoRepository!
-          .testSynology(churchId);
-    } catch (_) {
-      error = '연결을 확인할 수 없습니다. 다시 시도해주세요.';
-    } finally {
-      if (mounted) setState(() => loading = false);
+  String _connectionResult(Map<String, dynamic> result) {
+    if (result['configured'] == false) {
+      return '서버에 NAS 설정이 필요합니다. 주소, 계정, 비밀번호, 영상 폴더를 확인해주세요.';
     }
+    if (result['reachable'] != true) {
+      return 'NAS에 연결하지 못했습니다. 주소, 네트워크, 인증서와 File Station 상태를 확인해주세요.';
+    }
+    if (result['authenticated'] != true) {
+      return 'NAS 로그인에 실패했습니다. 계정과 로그인 설정을 확인해주세요.';
+    }
+    if (result['root_accessible'] != true) {
+      return 'NAS 로그인은 성공했지만 영상 폴더를 열 수 없습니다. 경로와 읽기 권한을 확인해주세요.';
+    }
+    return '연결됨 · 영상 폴더 접근 가능';
+  }
+
+  Future<void> _checkConnection() async {
+    if (checking || loading || importing) return;
+    setState(() {
+      checking = true;
+      checkedAt = null;
+      error = null;
+      connectionMessage = 'NAS 연결과 영상 폴더를 확인하고 있습니다.';
+    });
+    String message;
+    try {
+      final result = await AppScope.of(context).videoRepository!
+          .testSynology(churchId)
+          .timeout(const Duration(seconds: 30));
+      message = _connectionResult(result);
+    } on TimeoutException {
+      message = '30초 동안 응답이 없습니다. 서버와 NAS 연결을 확인한 후 다시 시도해주세요.';
+    } on VideoDataException catch (e) {
+      message = e.message;
+    } catch (_) {
+      message = '연결 확인 요청에 실패했습니다. 잠시 후 다시 시도해주세요.';
+    }
+    if (!mounted) return;
+    setState(() {
+      checking = false;
+      connectionMessage = message;
+      final now = DateTime.now();
+      checkedAt = [now.hour, now.minute, now.second]
+          .map((n) => n.toString().padLeft(2, '0'))
+          .join(':');
+    });
   }
 
   Future<void> scan() {
@@ -265,12 +302,19 @@ class _SynologyImportScreenState extends State<SynologyImportScreen> {
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Text(
-              connection == null
-                  ? '연결 상태를 확인해주세요.'
-                  : connection!['root_accessible'] == true
-                  ? '연결됨 · 영상 폴더 접근 가능'
-                  : '연결 또는 영상 폴더를 확인해주세요.',
+            child: Semantics(
+              liveRegion: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(connectionMessage),
+                  if (checkedAt != null)
+                    Text(
+                      '마지막 확인 $checkedAt',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -280,11 +324,23 @@ class _SynologyImportScreenState extends State<SynologyImportScreen> {
           runSpacing: 8,
           children: [
             OutlinedButton(
-              onPressed: loading ? null : test,
-              child: const Text('연결 확인'),
+              onPressed: loading || checking || importing ? null : _checkConnection,
+              child: checking
+                  ? const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        SizedBox(width: 8),
+                        Text('연결 확인 중…'),
+                      ],
+                    )
+                  : const Text('연결 확인'),
             ),
             FilledButton(
-              onPressed: loading ? null : scan,
+              onPressed: loading || checking || importing ? null : scan,
               child: Text(loading ? '처리 중…' : '영상 검색'),
             ),
           ],
@@ -297,7 +353,7 @@ class _SynologyImportScreenState extends State<SynologyImportScreen> {
           ),
           const SizedBox(height: 8),
           OutlinedButton(
-            onPressed: loading ? null : scan,
+            onPressed: loading || checking || importing ? null : scan,
             child: const Text('다시 검색'),
           ),
         ],
