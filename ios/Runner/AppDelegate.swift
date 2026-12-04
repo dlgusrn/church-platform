@@ -1,13 +1,62 @@
 import Flutter
 import Security
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private var pendingPush: FlutterResult?
+
+  private func requestPush(_ prompt: Bool, result: @escaping FlutterResult) {
+    guard pendingPush == nil else {
+      result(FlutterError(code: "busy", message: nil, details: nil))
+      return
+    }
+    pendingPush = result
+    let center = UNUserNotificationCenter.current()
+    let finish: (Bool) -> Void = { allowed in
+      DispatchQueue.main.async {
+        if allowed {
+          UIApplication.shared.registerForRemoteNotifications()
+        } else {
+          self.finishPush(nil)
+        }
+      }
+    }
+    if prompt {
+      center.requestAuthorization(options: [.alert, .sound, .badge]) { allowed, _ in finish(allowed) }
+    } else {
+      center.getNotificationSettings { finish($0.authorizationStatus == .authorized) }
+    }
+  }
+
+  private func finishPush(_ token: String?) {
+    let callback = pendingPush
+    pendingPush = nil
+    callback?(token)
+  }
+
+  override func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+    super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: token)
+    finishPush(token.map { String(format: "%02x", $0) }.joined())
+  }
+
+  override func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+    super.application(application, didFailToRegisterForRemoteNotificationsWithError: error)
+    finishPush(nil)
+  }
+
+  override func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+      withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+    if #available(iOS 14.0, *) { completionHandler([.banner, .sound]) }
+    else { completionHandler([.alert, .sound]) }
+  }
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -19,6 +68,12 @@ import UIKit
       NSLog("SecureTokenStorage registrar is unavailable")
       return
     }
+    FlutterMethodChannel(name: "church_app/push", binaryMessenger: registrar.messenger())
+      .setMethodCallHandler { call, result in
+        guard call.method == "token" else { result(FlutterMethodNotImplemented); return }
+        let args = call.arguments as? [String: Any]
+        self.requestPush(args?["prompt"] as? Bool ?? false, result: result)
+      }
     let channel = FlutterMethodChannel(
       name: "church_app/secure_storage",
       binaryMessenger: registrar.messenger()

@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
+from app.services.notifications import publish
 from app.core.exceptions import ForbiddenError, NotFoundError
 from app.services.notice_audience import require_manager, set_audience
 from app.models.enums import MembershipStatus
@@ -49,6 +50,7 @@ class NoticeService:
         )
         set_audience(self.session, user_id, notice, request.audience)
         self.notices.add(notice)
+        publish(self.session, "notice", notice)
         self.session.commit()
         return NoticeResponse.model_validate(notice)
 

@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
+from app.services.notifications import publish
 from app.core.exceptions import ForbiddenError, NotFoundError, RequestValidationError
 from app.models.church import Church
 from app.core.security import hash_password, verify_password
@@ -105,6 +106,8 @@ class LiveBroadcastService:
         self._apply_status_timestamps(broadcast, now)
         live_display_title(broadcast)
         self.broadcasts.add(broadcast)
+        if broadcast.status == LiveBroadcastStatus.LIVE:
+            publish(self.session, "live", broadcast)
         self.session.commit()
         return self._response(broadcast)
 
@@ -120,6 +123,7 @@ class LiveBroadcastService:
         if broadcast is None:
             raise NotFoundError("Live broadcast not found")
         values = request.model_dump(exclude_unset=True)
+        was_live = broadcast.status == LiveBroadcastStatus.LIVE
         if (values.get("status") is LiveBroadcastStatus.LIVE
                 and broadcast.status is not LiveBroadcastStatus.LIVE):
             values.setdefault("started_at", datetime.now(UTC))
@@ -130,6 +134,8 @@ class LiveBroadcastService:
         self._validate_worship_type_fields(broadcast)
         self._apply_status_timestamps(broadcast, datetime.now(UTC))
         live_display_title(broadcast)
+        if not was_live and broadcast.status == LiveBroadcastStatus.LIVE:
+            publish(self.session, "live", broadcast)
         self.session.commit()
         return self._response(broadcast)
 

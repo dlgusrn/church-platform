@@ -7,6 +7,7 @@ from app.api.v1 import (
     live_broadcasts,
     memberships,
     notices,
+    notifications,
     popup_notices,
     users,
     videos,
@@ -55,3 +56,4 @@ router.include_router(
     prefix="/churches/{church_id}/video-collections",
     tags=["video-collections"],
 )
+router.include_router(notifications.router, prefix="/notifications", tags=["notifications"])

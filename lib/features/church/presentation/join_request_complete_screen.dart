@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
+import '../../../core/auth/api_auth_repository.dart';
+import '../../notifications/notifications.dart';
 import '../../../app/app_state.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../shared/models/user.dart';
@@ -51,6 +53,7 @@ class _JoinRequestCompleteScreenState extends State<JoinRequestCompleteScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    final account = state.authRepository;
     final membership = state.lastRequestedMembership!;
     return Scaffold(
       body: SafeArea(
@@ -120,6 +123,14 @@ class _JoinRequestCompleteScreenState extends State<JoinRequestCompleteScreen> {
                           ),
                         ),
                       ),
+                      if (account is ApiAuthRepository)
+                        TextButton.icon(
+                          icon: const Icon(Icons.notifications_outlined),
+                          label: const Text('알림함'),
+                          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => InboxScreen(service: account.notifications),
+                          )),
+                        ),
                       if (widget.onboarding) ...[
                         const SizedBox(height: AppSpacing.md),
                         OutlinedButton.icon(

@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.services.notifications import publish
 from app.core.exceptions import (
     ApplicationError,
     ConflictError,
@@ -242,6 +243,7 @@ class MembershipService:
             membership.status = MembershipStatus.APPROVED
             membership.approved_at = datetime.now(UTC)
             membership.rejected_at = None
+            publish(self.session, "approval", membership)
         self.session.commit()
         breakdown = PermissionBreakdown(
             role_permissions={permission.code for permission in role.permissions},

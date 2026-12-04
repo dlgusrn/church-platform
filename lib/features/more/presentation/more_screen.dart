@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
+import '../../../core/auth/api_auth_repository.dart';
+import '../../notifications/notifications.dart';
 import '../../../core/network/api_config.dart';
 import '../../../core/auth/auth_repository.dart';
 import '../../auth/presentation/account_screen.dart';
@@ -75,6 +77,14 @@ class MoreScreen extends StatelessWidget {
             title: '일반',
             child: _MoreMenuGroup(
               children: [
+                if (account is ApiAuthRepository)
+                  _MoreMenuItem(
+                    icon: Icons.notifications_outlined,
+                    title: '알림함',
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => InboxScreen(service: account.notifications),
+                    )),
+                  ),
                 if (membership.isApproved &&
                     directory is ManagedChurchRepository)
                   _MoreMenuItem(

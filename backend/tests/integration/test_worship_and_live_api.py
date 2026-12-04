@@ -476,3 +476,32 @@ def test_live_entry_password_lifecycle(
     client.patch(settings, headers=admin, json={"password": "654321"})
     client.patch(url, headers=admin, json={"status": "ended"})
     assert enter("654321").status_code == 404
+
+
+def test_live_push_only_on_start_and_skip_ended(client, live_scenario, mysql_session):
+    from app.services.push import deliver_one
+    s = live_scenario
+    admin = s.headers(s.admin)
+    member = s.headers(s.member)
+    inbox = "/api/v1/notifications"
+    base = f"/api/v1/churches/{s.church.id}/live-broadcasts"
+    device = dict(installation=uuid4().hex, platform="android", token=uuid4().hex)
+    assert client.post(inbox + "/devices", headers=member, json=device).status_code == 200
+    created = client.post(base, headers=admin, json={
+        "broadcast_date": "2026-12-04", "worship_type": "special",
+        "youtube_url": "https://youtu.be/example", "status": "scheduled",
+    })
+    path = f"{base}/{created.json()['id']}"
+    assert not client.get(inbox, headers=member).json()["items"]
+    for status in ["live", "live", "ended"]:
+        assert client.patch(path, headers=admin, json={"status": status}).status_code == 200
+    item, = client.get(inbox, headers=member).json()["items"]
+    assert item["kind"] == "live"
+    assert deliver_one(mysql_session, None, ["android"]) == "skipped"
+    assert client.patch(path, headers=admin, json={"status": "live"}).status_code == 200
+    assert len(client.get(inbox, headers=member).json()["items"]) == 2
+    assert deliver_one(mysql_session, None, ["android"]) == "retry"
+    client.post(inbox + "/devices/remove", headers=member, json=device)
+    from app.models.notification import Delivery
+    latest = client.get(inbox, headers=member).json()["items"][0]
+    assert mysql_session.scalar(select(Delivery).where(Delivery.notification_id == latest["id"])) is None

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../video/presentation/video_screen.dart';
 
 import '../../../app/app_scope.dart';
+import '../../../core/auth/api_auth_repository.dart';
+import '../../notifications/notifications.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../live/presentation/live_entry.dart';
@@ -74,10 +76,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
                 sliver: SliverList.list(
                   children: [
-                    _HomeHeader(
-                      churchName: state.currentChurchMembership!.church.name,
-                      canSwitch: state.approvedMemberships.length > 1,
-                      onSwitch: state.requestChurchSelection,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _HomeHeader(
+                            churchName: state.currentChurchMembership!.church.name,
+                            canSwitch: state.approvedMemberships.length > 1,
+                            onSwitch: state.requestChurchSelection,
+                          ),
+                        ),
+                        if (state.authRepository case final ApiAuthRepository account)
+                          IconButton(
+                            tooltip: '알림함',
+                            icon: const Icon(Icons.notifications_outlined),
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => InboxScreen(service: account.notifications),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: AppSpacing.xl),
                     if (state.homeError != null)

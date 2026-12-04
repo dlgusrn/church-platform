@@ -645,3 +645,58 @@ def test_member_manager_cannot_remove_more_privileged_member(client, scenario):
     target = f"{base}/{scenario.admin_membership.id}/remove"
     assert client.post(target, headers=member).status_code == 403
     assert client.get(base + "/approved", headers=admin).status_code == 200
+
+
+def test_inbox_approval_notice_scope_and_delivery(client, scenario, mysql_session, monkeypatch):
+    from app.services.platform_admin import set_platform_admin
+    from app.services.push import deliver_one
+
+    monkeypatch.delenv("PUSH_ENABLED", raising=False)
+    inbox = "/api/v1/notifications"
+    base = f"/api/v1/churches/{scenario.church.id}"
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    device = dict(installation=uuid4().hex, platform="ios", token=uuid4().hex)
+    assert client.get(inbox).status_code == 401
+    assert client.get(inbox, headers=member).json() == dict(items=[], ios=False, android=False)
+    for _ in range(2):
+        assert client.post(inbox + "/devices", headers=member, json=device).status_code == 200
+    mid = client.post(base + "/memberships", headers=member).json()["membership_id"]
+    assert client.post(base + "/notices", headers=admin, json=dict(title="대기 중", content="본문")).status_code == 201
+    assert not client.get(inbox, headers=member).json()["items"]
+    assert client.post(f"{base}/memberships/{mid}/approve", headers=admin, json={
+        "role_id": scenario.member_role.id, "granted_permissions": ["notice.view"],
+    }).status_code == 200
+    approval, = client.get(inbox, headers=member).json()["items"]
+    assert approval["kind"] == "approval" and not approval["read"]
+    path = f"{inbox}/{approval['id']}/read"
+    assert client.post(path, headers=admin).status_code == 404
+    assert client.post(path, headers=member).status_code == 200
+    assert client.get(inbox, headers=member).json()["items"][0]["read"]
+    set_platform_admin(mysql_session, scenario.admin, True)
+    other = f"/api/v1/churches/{scenario.other_church.id}"
+    payload = dict(title="새 소식", content="본문")
+    assert client.post(other + "/notices", headers=admin, json=payload).status_code == 201
+    assert len(client.get(inbox, headers=member).json()["items"]) == 1
+    payload["audience"] = {"all_churches": True}
+    assert client.post(other + "/notices", headers=admin, json=payload).status_code == 201
+    assert len(client.get(inbox, headers=member).json()["items"]) == 2
+    assert len(client.get(inbox, headers=admin).json()["items"]) == 3
+
+    class FakeSender:
+        sent = []
+
+        def send(self, device, title, body):
+            self.sent.append(body)
+            return "sent"
+
+    sender = FakeSender()
+    assert deliver_one(mysql_session, sender, ["ios"]) == "sent"
+    assert deliver_one(mysql_session, sender, ["ios"]) == "sent"
+    assert deliver_one(mysql_session, sender, ["ios"]) is None
+    assert sorted(sender.sent) == sorted(["가입 승인", "새 공지사항"])
+    assert client.post(base + "/notices", headers=admin, json=payload).status_code == 201
+    assert client.post(f"{base}/memberships/{mid}/remove", headers=admin).status_code == 200
+    assert not client.get(inbox, headers=member).json()["items"]
+    assert deliver_one(mysql_session, sender, ["ios"]) == "skipped"
+    assert client.post(inbox + "/devices/remove", headers=member, json=device).status_code == 200

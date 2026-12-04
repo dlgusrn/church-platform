@@ -1,3 +1,4 @@
+from app.models.notification import Notification, PushDevice, Delivery
 from app.models.base import Base
 from app.models.church import Church
 from app.models.live_broadcast import LiveBroadcast

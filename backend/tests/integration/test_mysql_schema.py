@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 pytestmark = pytest.mark.integration
 
 EXPECTED_TABLES = {
+    "notifications", "push_devices", "push_deliveries",
     "alembic_version",
     "users",
     "churches",

@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../../features/notifications/notifications.dart';
 import '../../shared/models/user.dart';
 import '../network/api_client.dart';
 import '../network/api_model_mapper.dart';
@@ -42,6 +44,7 @@ class ApiAuthRepository implements AccountRepository, PasswordResetRepository {
   ApiAuthRepository(this.client);
 
   final ApiClient client;
+  late final notifications = Notifications(client);
   AppUser? _currentUser;
 
   @override
@@ -119,6 +122,7 @@ class ApiAuthRepository implements AccountRepository, PasswordResetRepository {
         .map((item) => ApiModelMapper.membership(item, userId: user.id))
         .toList(growable: false);
     _currentUser = ApiModelMapper.user(userJson, memberships: memberships);
+    unawaited(notifications.sync(user.id));
     return _currentUser!;
   }
 
@@ -161,6 +165,7 @@ class ApiAuthRepository implements AccountRepository, PasswordResetRepository {
 
   @override
   Future<void> signOut() async {
+    await notifications.logout();
     _currentUser = null;
     await client.clearSession();
   }

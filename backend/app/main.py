@@ -50,7 +50,7 @@ def register_exception_handlers(application: FastAPI) -> None:
     @application.exception_handler(InputError)
     async def validation_error(request: Request, exc: InputError) -> JSONResponse:
         # Validation errors can contain the entire submitted account form.
-        if request.url.path.startswith("/api/v1/auth/") or request.url.path in {
+        if request.url.path.startswith(("/api/v1/auth/", "/api/v1/notifications/")) or request.url.path in {
             "/api/v1/users/me", "/api/v1/users/me/password",
         }:
             errors = [
