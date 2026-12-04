@@ -182,6 +182,77 @@ void main() {
     expect(find.text('더보기'), findsOneWidget);
   }, timeout: const Timeout(Duration(seconds: 30)));
 
+  testWidgets('승인 대기 중 방송 비밀번호 화면을 열고 신청을 유지한 채 로그아웃한다', (tester) async {
+    final fixture = createFixture();
+    await tester.runAsync(
+      () => fixture.state.register(
+        name: '대기 테스트',
+        loginId: 'pending-live@test.app',
+        password: '123456',
+      ),
+    );
+    final pending = await fixture.state.requestJoin(
+      fixture.state.churches.first,
+      onboarding: true,
+    );
+    await tester.pumpWidget(ChurchApp(appState: fixture.state));
+    await tester.tap(find.text('생방송 입장'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(find.text('방송 입장'), findsOneWidget);
+    expect(fixture.state.activeMembership, isNull);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('로그아웃'));
+    await tester.pumpAndSettle();
+    expect(fixture.state.status, AppSessionStatus.signedOut);
+    expect(
+      fixture.store.userById(pending!.userId)!.memberships.single.status,
+      MembershipStatus.pending,
+    );
+  });
+
+  for (final status in [LiveBroadcastStatus.ended, LiveBroadcastStatus.live]) {
+    testWidgets('승인 대기 중 비밀번호 없는 방송($status)은 입장할 수 없다', (tester) async {
+      final fixture = createFixture();
+      await tester.runAsync(
+        () => fixture.state.register(
+          name: '대기 테스트',
+          loginId: 'pending-check-live@test.app',
+          password: '123456',
+        ),
+      );
+      final church = fixture.state.churches.first;
+      await fixture.state.requestJoin(church, onboarding: true);
+      final live = (await fixture.home.getLiveBroadcasts(church.id)).single;
+      await fixture.home.updateLiveBroadcast(
+        church.id,
+        live.id,
+        LiveBroadcastDraft(
+          broadcastDate: live.broadcastDate,
+          youtubeUrl: live.youtubeUrl,
+          status: status,
+          worshipType: live.worshipType,
+          removeEntryPassword: true,
+        ),
+      );
+      await tester.pumpWidget(ChurchApp(appState: fixture.state));
+      await tester.tap(find.text('생방송 입장'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          status == LiveBroadcastStatus.ended
+              ? '현재 진행 중인 생방송이 없습니다.'
+              : '시청 권한이 필요한 방송입니다. 교회 관리자에게 문의해주세요.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('방송 입장'), findsNothing);
+      expect(fixture.state.status, AppSessionStatus.approvalPending);
+    });
+  }
+
   test('거절된 pending 회원은 가입 현황 화면으로 이동한다', () async {
     final fixture = createFixture();
     await fixture.state.register(

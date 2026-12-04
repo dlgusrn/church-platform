@@ -36,7 +36,7 @@ class _LivePasswordScreenState extends State<LivePasswordScreen> {
     return Scaffold(
       appBar: AppBar(backgroundColor: Colors.white, elevation: 0),
       body: SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
