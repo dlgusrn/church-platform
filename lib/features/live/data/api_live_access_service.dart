@@ -6,8 +6,21 @@ class ApiLiveAccessService implements LiveAccessService {
   final ApiClient client;
 
   @override
-  LiveAccessGrant grantByPermission(String liveId) =>
-      LiveAccessGrant(liveId: liveId, grantedAt: DateTime.now());
+  Future<bool> hasPassword(String churchId) async {
+    final result = await client.get(
+      '/api/v1/churches/$churchId/live-broadcasts/password',
+    );
+    return result['has_entry_password'] as bool;
+  }
+
+  @override
+  Future<bool> setPassword(String churchId, String? password) async {
+    final result = await client.patch(
+      '/api/v1/churches/$churchId/live-broadcasts/password',
+      body: {'password': password},
+    );
+    return result['has_entry_password'] as bool;
+  }
 
   @override
   Future<LiveAccessGrant?> verifyPassword({

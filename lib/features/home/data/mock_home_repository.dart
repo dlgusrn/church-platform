@@ -21,7 +21,6 @@ class MockHomeRepository implements HomeRepository {
             broadcastDate: DateTime.now(),
             displayTitle: '개발 테스트 생방송',
             youtubeUrl: 'https://youtu.be/mock-youtube-id',
-            hasEntryPassword: true,
             status: LiveBroadcastStatus.live,
           ),
         ],
@@ -37,7 +36,22 @@ class MockHomeRepository implements HomeRepository {
         .where((item) => item.status == LiveBroadcastStatus.live)
         .firstOrNull;
     return HomeContent(
-      live: current,
+      live: current == null
+          ? null
+          : LiveBroadcast(
+              id: current.id,
+              churchId: current.churchId,
+              displayTitle: current.displayTitle,
+              youtubeUrl: current.youtubeUrl,
+              status: current.status,
+              broadcastDate: current.broadcastDate,
+              worshipType: current.worshipType,
+              customWorshipName: current.customWorshipName,
+              titleOverride: current.titleOverride,
+              startedAt: current.startedAt,
+              endedAt: current.endedAt,
+              hasEntryPassword: await liveAccess.hasPassword(churchId),
+            ),
       schedules: includeSchedules
           ? _churchSchedules(churchId).where((item) => item.isActive).toList()
           : const [],
@@ -95,7 +109,6 @@ class MockHomeRepository implements HomeRepository {
     LiveBroadcastDraft draft,
   ) async {
     final item = _liveFromDraft(
-      creating: true,
       id: 'live-${_churchBroadcasts(churchId).length + 1}',
       churchId: churchId,
       draft: draft,
@@ -146,7 +159,6 @@ class MockHomeRepository implements HomeRepository {
   );
 
   LiveBroadcast _liveFromDraft({
-    bool creating = false,
     required String id,
     required String churchId,
     required LiveBroadcastDraft draft,
@@ -163,10 +175,6 @@ class MockHomeRepository implements HomeRepository {
       titleOverride: draft.titleOverride,
       displayTitle: title,
       youtubeUrl: draft.youtubeUrl,
-      hasEntryPassword: liveAccess.configure(
-        churchId, id, draft.entryPassword,
-        remove: draft.removeEntryPassword, creating: creating,
-      ),
       status: draft.status,
     );
   }

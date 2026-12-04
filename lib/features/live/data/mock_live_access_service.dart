@@ -1,26 +1,22 @@
 import 'live_access_service.dart';
 
 class MockLiveAccessService implements LiveAccessService {
-  static const demoPassword = '123456';
-  final _passwords = <(String, String), String?>{};
-
-  bool configure(
-    String churchId,
-    String liveId,
-    String? password, {
-    required bool remove,
-    required bool creating,
-  }) {
-    final key = (churchId, liveId);
-    if (remove || creating || password != null) {
-      _passwords[key] = remove ? null : password;
-    }
-    return !_passwords.containsKey(key) || _passwords[key] != null;
-  }
+  final _passwords = <String, String>{};
 
   @override
-  LiveAccessGrant grantByPermission(String liveId) =>
-      LiveAccessGrant(liveId: liveId, grantedAt: DateTime.now());
+  Future<bool> hasPassword(String churchId) async =>
+      _passwords.containsKey(churchId);
+
+  @override
+  Future<bool> setPassword(String churchId, String? password) async {
+    if (password == null) {
+      _passwords.remove(churchId);
+    } else {
+      _passwords[churchId] = password;
+    }
+    return hasPassword(churchId);
+  }
+
   @override
   Future<LiveAccessGrant?> verifyPassword({
     required String churchId,
@@ -28,10 +24,7 @@ class MockLiveAccessService implements LiveAccessService {
     required String password,
   }) async {
     await Future<void>.delayed(const Duration(milliseconds: 450));
-    final key = (churchId, liveId);
-    final expected = _passwords.containsKey(key)
-        ? _passwords[key]
-        : demoPassword;
+    final expected = _passwords[churchId];
     if (password != expected) return null;
     return LiveAccessGrant(liveId: liveId, grantedAt: DateTime.now());
   }

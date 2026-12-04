@@ -18,6 +18,25 @@ import 'package:church_app/features/video/data/api_video_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('교회 공통 설정은 방송 ID 없이 조회하고 저장·해제한다', () async {
+    final transport = FakeHttpTransport([
+      jsonResponse(200, {'has_entry_password': false}),
+      jsonResponse(200, {'has_entry_password': true}),
+      jsonResponse(200, {'has_entry_password': false}),
+    ]);
+    final service = ApiLiveAccessService(
+      apiClient(transport, MemoryTokenStore()..accessToken = 'access'),
+    );
+    expect(await service.hasPassword('2'), isFalse);
+    expect(await service.setPassword('2', '012345'), isTrue);
+    expect(await service.setPassword('2', null), isFalse);
+    for (final request in transport.requests) {
+      expect(request.uri.path, '/api/v1/churches/2/live-broadcasts/password');
+    }
+    expect(jsonDecode(transport.requests[1].body!), {'password': '012345'});
+    expect(jsonDecode(transport.requests[2].body!), {'password': null});
+  });
+
   test('LIVE 입장 비밀번호는 요청 본문으로 전송하고 응답 주소로 재생한다', () async {
     final transport = FakeHttpTransport([
       jsonResponse(200, {'youtube_url': 'https://youtu.be/example'}),
@@ -86,6 +105,7 @@ void main() {
       jsonResponse(200, {
         ...liveBroadcastJson,
         'youtube_url': '',
+        'viewer_approved': false,
         'has_entry_password': true,
       }),
     ]);
@@ -93,6 +113,7 @@ void main() {
       apiClient(transport, MemoryTokenStore()..accessToken = 'access'),
     );
     final content = await repository.getHomeContent('1', includeSchedules: false);
+    expect(content.live?.viewerApproved, isFalse);
     expect(content.live?.hasEntryPassword, isTrue);
     expect(content.live?.youtubeUrl, isEmpty);
     expect(transport.requests.single.uri.path, '/api/v1/churches/1/live-broadcasts/current');

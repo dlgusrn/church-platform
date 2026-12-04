@@ -24,27 +24,13 @@ class _JoinRequestCompleteScreenState extends State<JoinRequestCompleteScreen> {
   bool get _busy => _checkingApproval || _openingLive || _signingOut;
   String? _approvalMessage;
 
-  Future<void> _openLive(AppState state, ChurchMembership membership) async {
+  Future<void> _openLive(ChurchMembership membership) async {
     setState(() {
       _openingLive = true;
       _approvalMessage = null;
     });
     try {
-      final content = await state.homeRepository.getHomeContent(
-        membership.church.id,
-        includeSchedules: false,
-      );
-      if (!mounted || state.lastRequestedMembership?.id != membership.id)
-        return;
-      final live = content.live;
-      if (live == null || live.churchId != membership.church.id) {
-        setState(() => _approvalMessage = '현재 진행 중인 생방송이 없습니다.');
-        return;
-      }
-      await LiveEntry.open(context, live);
-    } catch (_) {
-      if (mounted)
-        setState(() => _approvalMessage = '생방송을 확인하지 못했습니다. 다시 시도해주세요.');
+      await LiveEntry.openCurrent(context, membership.church.id);
     } finally {
       if (mounted) setState(() => _openingLive = false);
     }
@@ -137,9 +123,7 @@ class _JoinRequestCompleteScreenState extends State<JoinRequestCompleteScreen> {
                       if (widget.onboarding) ...[
                         const SizedBox(height: AppSpacing.md),
                         OutlinedButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : () => _openLive(state, membership),
+                          onPressed: _busy ? null : () => _openLive(membership),
                           icon: const Icon(Icons.live_tv_outlined),
                           label: Text(_openingLive ? '방송 확인 중…' : '생방송 입장'),
                         ),

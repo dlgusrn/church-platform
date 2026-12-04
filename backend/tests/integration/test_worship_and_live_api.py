@@ -414,23 +414,27 @@ def test_notice_crud_sorting_permissions_isolation_and_server_author(
 def test_live_entry_password_lifecycle(
     client: TestClient, mysql_session: Session, live_scenario: LiveScenario
 ) -> None:
-    from app.models.live_broadcast import LiveBroadcast
-
     scenario = live_scenario
     admin = scenario.headers(scenario.admin)
     member = scenario.headers(scenario.member)
     base = f"/api/v1/churches/{scenario.church.id}/live-broadcasts"
+    settings = f"{base}/password"
+    assert client.get(settings, headers=member).status_code == 403
+    assert client.patch(settings, headers=member, json={"password": "012345"}).status_code == 403
+    assert client.get(settings, headers=admin).json() == {"has_entry_password": False}
+    assert client.patch(settings, headers=admin, json={"password": "012345"}).json() == {"has_entry_password": True}
     video = "https://youtu.be/example"
     created = client.post(base, headers=admin, json={
         "broadcast_date": "2026-12-04", "worship_type": "special",
-        "youtube_url": video, "status": "live", "entry_password": "012345",
+        "youtube_url": video, "status": "live",
     })
     assert created.status_code == 201
     data = created.json()
     assert data["has_entry_password"] is True
     assert "entry_password" not in data and "entry_password_hash" not in data
-    stored = mysql_session.get(LiveBroadcast, data["id"])
-    assert stored.entry_password_hash and stored.entry_password_hash != "012345"
+    stored = mysql_session.get(Church, scenario.church.id)
+    mysql_session.refresh(stored)
+    assert stored.live_entry_password_hash and stored.live_entry_password_hash != "012345"
     url = f"{base}/{data['id']}"
     assert client.get(f"{base}/current", headers=member).json()["youtube_url"] == video
 
@@ -441,6 +445,7 @@ def test_live_entry_password_lifecycle(
     membership.status = MembershipStatus.PENDING
     mysql_session.commit()
     current = client.get(f"{base}/current", headers=member).json()
+    assert current["viewer_approved"] is False
     assert current["youtube_url"] == "" and current["has_entry_password"]
 
     def enter(password: str):
@@ -451,11 +456,12 @@ def test_live_entry_password_lifecycle(
     assert enter("012345").json() == {"youtube_url": video}
     assert client.patch(url, headers=admin, json={"title_override": "변경"}).status_code == 200
     assert enter("012345").status_code == 200
-    assert client.patch(url, headers=admin, json={"entry_password": "654321"}).status_code == 200
+    assert client.patch(settings, headers=admin, json={"password": "654321"}).status_code == 200
     assert enter("012345").status_code == 403
     assert enter("654321").status_code == 200
-    removed = client.patch(url, headers=admin, json={"entry_password": None})
+    removed = client.patch(settings, headers=admin, json={"password": None})
     assert removed.json()["has_entry_password"] is False
     assert enter("654321").status_code == 403
-    client.patch(url, headers=admin, json={"entry_password": "654321", "status": "ended"})
+    client.patch(settings, headers=admin, json={"password": "654321"})
+    client.patch(url, headers=admin, json={"status": "ended"})
     assert enter("654321").status_code == 404

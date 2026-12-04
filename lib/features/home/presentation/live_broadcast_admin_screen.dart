@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../app/app_scope.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../live/presentation/live_password_settings.dart';
 import '../domain/home_models.dart';
 
 class LiveBroadcastAdminScreen extends StatefulWidget {
@@ -60,38 +60,66 @@ class _LiveBroadcastAdminScreenState extends State<LiveBroadcastAdminScreen> {
       ),
       body: !canManage
           ? const _LiveUnavailable(message: 'LIVE 방송을 관리할 권한이 없습니다.')
-          : FutureBuilder<List<LiveBroadcast>>(
-              future: _items,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return const _LiveUnavailable(
-                    message: 'LIVE 방송을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.',
-                  );
-                }
-                if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final items = snapshot.data!;
-                if (items.isEmpty) return const _LiveEmpty();
-                return ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.pageHorizontal,
-                    AppSpacing.pageVertical,
-                    AppSpacing.pageHorizontal,
-                    32,
+          : Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.lock_outline),
+                  title: const Text('교회 공통 방송 비밀번호'),
+                  subtitle: const Text('승인 대기 회원에게만 적용됩니다.'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    final state = AppScope.of(context);
+                    final church = state.activeMembership?.church;
+                    if (church == null) return;
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => LivePasswordSettings(
+                          church: church,
+                          service: state.liveAccessService,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: FutureBuilder<List<LiveBroadcast>>(
+                    future: _items,
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return const _LiveUnavailable(
+                          message: 'LIVE 방송을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.',
+                        );
+                      }
+                      if (!snapshot.hasData) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      final items = snapshot.data!;
+                      if (items.isEmpty) return const _LiveEmpty();
+                      return ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.pageHorizontal,
+                          AppSpacing.pageVertical,
+                          AppSpacing.pageHorizontal,
+                          32,
+                        ),
+                        itemCount: items.length,
+                        itemBuilder: (_, index) => Padding(
+                          padding: EdgeInsets.only(
+                            bottom: index == items.length - 1
+                                ? 0
+                                : AppSpacing.sm,
+                          ),
+                          child: _LiveBroadcastRow(
+                            broadcast: items[index],
+                            onTap: () => _openEditor(items[index]),
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                  itemCount: items.length,
-                  itemBuilder: (_, index) => Padding(
-                    padding: EdgeInsets.only(
-                      bottom: index == items.length - 1 ? 0 : AppSpacing.sm,
-                    ),
-                    child: _LiveBroadcastRow(
-                      broadcast: items[index],
-                      onTap: () => _openEditor(items[index]),
-                    ),
-                  ),
-                );
-              },
+                ),
+              ],
             ),
     );
   }
@@ -110,8 +138,6 @@ class LiveBroadcastEditorScreen extends StatefulWidget {
 class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
   late final TextEditingController _title;
   late final TextEditingController _url;
-  final _password = TextEditingController();
-  bool _removePassword = false;
   late final TextEditingController _customWorshipName;
   late DateTime _date;
   late LiveWorshipType _worshipType;
@@ -137,7 +163,6 @@ class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
   void dispose() {
     _title.dispose();
     _url.dispose();
-    _password.dispose();
     _customWorshipName.dispose();
     super.dispose();
   }
@@ -154,12 +179,6 @@ class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
 
   Future<void> _save() async {
     if (_saving) return;
-    if (!_removePassword &&
-        _password.text.isNotEmpty &&
-        _password.text.length != 6) {
-      setState(() => _error = '입장 비밀번호는 숫자 6자리로 입력해주세요.');
-      return;
-    }
     if (_url.text.trim().isEmpty ||
         (_worshipType == LiveWorshipType.custom &&
             _customWorshipName.text.trim().isEmpty)) {
@@ -184,8 +203,6 @@ class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
           broadcastDate: _date,
           titleOverride: _title.text.trim().isEmpty ? null : _title.text.trim(),
           youtubeUrl: _url.text.trim(),
-          entryPassword: _password.text.isEmpty ? null : _password.text,
-          removeEntryPassword: _removePassword,
           status: _status,
         ),
         broadcastId: widget.broadcast?.id,
@@ -271,39 +288,6 @@ class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.xl),
-            const _LiveFieldLabel('방송 입장 비밀번호 (선택)'),
-            TextField(
-              controller: _password,
-              enabled: !_saving && !_removePassword,
-              obscureText: true,
-              keyboardType: TextInputType.number,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(6),
-              ],
-              decoration: InputDecoration(
-                hintText: '숫자 6자리',
-                helperMaxLines: 3,
-                helperText: _removePassword
-                    ? '저장하면 시청 권한이 있는 사용자만 입장할 수 있습니다.'
-                    : widget.broadcast?.hasEntryPassword == true
-                    ? '비워 두면 기존 비밀번호가 유지됩니다. 변경하려면 새 번호를 입력하세요.'
-                    : '비워 두면 시청 권한이 있는 회원만 입장합니다. 승인 대기 회원도 입장하려면 숫자 6자리를 설정하세요.',
-              ),
-            ),
-            if (widget.broadcast?.hasEntryPassword == true)
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('기존 비밀번호 해제'),
-                value: _removePassword,
-                onChanged: _saving
-                    ? null
-                    : (value) => setState(() {
-                        _removePassword = value ?? false;
-                        if (_removePassword) _password.clear();
-                      }),
-              ),
-            const SizedBox(height: AppSpacing.xl),
             const _LiveFieldLabel('상태'),
             DropdownButtonFormField<LiveBroadcastStatus>(
               initialValue: _status,
@@ -355,7 +339,7 @@ class _LiveBroadcastRow extends StatelessWidget {
       subtitle: Padding(
         padding: const EdgeInsets.only(top: AppSpacing.xs),
         child: Text(
-          '${_dateLabel(broadcast.broadcastDate)} · ${broadcast.worshipLabel}\n${broadcast.hasEntryPassword ? "입장 비밀번호 설정됨" : "입장 비밀번호 미설정"}',
+          '${_dateLabel(broadcast.broadcastDate)} · ${broadcast.worshipLabel}\n영상 링크 등록됨',
         ),
       ),
       isThreeLine: true,

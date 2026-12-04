@@ -3,6 +3,8 @@ from fastapi import APIRouter, HTTPException, status
 from app.dependencies.auth import CurrentUser, DatabaseSession
 from app.dependencies.permissions import LiveManagePermission
 from app.schemas.live_broadcast import (
+    LivePasswordStatus,
+    LivePasswordUpdate,
     LiveEntryRequest,
     LiveEntryResponse,
     LiveBroadcastCreateRequest,
@@ -14,6 +16,21 @@ from app.services.live_entry_limit import LiveEntryLimit
 
 router = APIRouter()
 _entry_limit = LiveEntryLimit()
+
+
+@router.get("/password", response_model=LivePasswordStatus)
+def password_status(
+    church_id: int, _permission: LiveManagePermission, session: DatabaseSession
+) -> LivePasswordStatus:
+    return LiveBroadcastService(session).password_status(church_id)
+
+
+@router.patch("/password", response_model=LivePasswordStatus)
+def set_password(
+    church_id: int, request: LivePasswordUpdate,
+    _permission: LiveManagePermission, session: DatabaseSession,
+) -> LivePasswordStatus:
+    return LiveBroadcastService(session).set_password(church_id, request.password)
 
 
 @router.get("/current", response_model=LiveBroadcastResponse | None)
@@ -33,7 +50,7 @@ def enter_live_broadcast(
     current_user: CurrentUser,
     session: DatabaseSession,
 ) -> LiveEntryResponse:
-    if not _entry_limit.allow(current_user.id, broadcast_id):
+    if not _entry_limit.allow(current_user.id, church_id):
         raise HTTPException(status_code=429, detail="입장 요청이 많습니다. 1분 후 다시 시도해주세요.")
     url = LiveBroadcastService(session).enter(
         church_id, broadcast_id, current_user.id, request.password

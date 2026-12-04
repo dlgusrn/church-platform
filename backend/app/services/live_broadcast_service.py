@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ForbiddenError, NotFoundError, RequestValidationError
-from app.core.permission_codes import PermissionCode
+from app.models.church import Church
 from app.core.security import hash_password, verify_password
 from app.models.enums import LiveBroadcastStatus, LiveWorshipType, MembershipStatus
 from app.models.live_broadcast import LiveBroadcast
@@ -12,12 +12,12 @@ from app.repositories.church_repository import ChurchRepository
 from app.repositories.live_broadcast_repository import LiveBroadcastRepository
 from app.repositories.membership_repository import MembershipRepository
 from app.schemas.live_broadcast import (
+    LivePasswordStatus,
     LiveBroadcastCreateRequest,
     LiveBroadcastResponse,
     LiveBroadcastUpdateRequest,
     validate_youtube_url,
 )
-from app.services.permission_service import get_permission_breakdown
 
 KOREAN_WEEKDAYS = ("월", "화", "수", "목", "금", "토", "일")
 WORSHIP_TYPE_LABELS = {
@@ -56,6 +56,16 @@ class LiveBroadcastService:
         self._require_church(church_id)
         return [self._response(item) for item in self.broadcasts.list_for_church(church_id)]
 
+    def password_status(self, church_id: int) -> LivePasswordStatus:
+        church = self._require_church(church_id)
+        return LivePasswordStatus(has_entry_password=bool(church.live_entry_password_hash))
+
+    def set_password(self, church_id: int, password: str | None) -> LivePasswordStatus:
+        church = self._require_church(church_id)
+        church.live_entry_password_hash = hash_password(password) if password else None
+        self.session.commit()
+        return self.password_status(church_id)
+
     def _viewer(self, church_id: int, user_id: int) -> ChurchMembership:
         membership = MembershipRepository(self.session).get_by_user_and_church(user_id, church_id)
         if membership is None or membership.status == MembershipStatus.REJECTED:
@@ -68,34 +78,27 @@ class LiveBroadcastService:
         broadcast = self.broadcasts.current(church_id)
         if broadcast is None:
             return None
-        permissions = get_permission_breakdown(membership).effective_permissions
-        return self._response(broadcast, show_url=PermissionCode.LIVE_ACCESS.value in permissions)
+        return self._response(broadcast, viewer_approved=membership.status == MembershipStatus.APPROVED)
 
     def enter(self, church_id: int, broadcast_id: int, user_id: int, password: str) -> str:
-        self._require_church(church_id)
-        self._viewer(church_id, user_id)
+        church = self._require_church(church_id)
+        membership = self._viewer(church_id, user_id)
         broadcast = self.broadcasts.get_for_church(broadcast_id, church_id)
         if broadcast is None or broadcast.status != LiveBroadcastStatus.LIVE:
             raise NotFoundError("현재 진행 중인 방송이 아닙니다.")
-        digest = broadcast.entry_password_hash
+        if membership.status == MembershipStatus.APPROVED:
+            return broadcast.youtube_url
+        digest = church.live_entry_password_hash
         if not digest or not verify_password(password, digest):
             raise ForbiddenError("방송 입장 비밀번호를 확인해주세요.")
         return broadcast.youtube_url
-
-    @staticmethod
-    def _values(request: LiveBroadcastCreateRequest | LiveBroadcastUpdateRequest) -> dict:
-        values = request.model_dump(exclude_unset=True)
-        if "entry_password" in values:
-            password = values.pop("entry_password")
-            values["entry_password_hash"] = hash_password(password) if password else None
-        return values
 
     def create(
         self, church_id: int, request: LiveBroadcastCreateRequest
     ) -> LiveBroadcastResponse:
         self._require_church(church_id)
         now = datetime.now(UTC)
-        values = self._values(request)
+        values = request.model_dump(exclude_unset=True)
         values["status"] = request.status
         values["youtube_url"] = validate_youtube_url(request.youtube_url)
         broadcast = LiveBroadcast(church_id=church_id, **values)
@@ -116,7 +119,7 @@ class LiveBroadcastService:
         )
         if broadcast is None:
             raise NotFoundError("Live broadcast not found")
-        values = self._values(request)
+        values = request.model_dump(exclude_unset=True)
         if "youtube_url" in values:
             values["youtube_url"] = validate_youtube_url(values["youtube_url"])
         for field, value in values.items():
@@ -148,7 +151,7 @@ class LiveBroadcastService:
             broadcast.ended_at = None
 
     @staticmethod
-    def _response(broadcast: LiveBroadcast, *, show_url: bool = True) -> LiveBroadcastResponse:
+    def _response(broadcast: LiveBroadcast, *, viewer_approved: bool | None = None) -> LiveBroadcastResponse:
         return LiveBroadcastResponse(
             id=broadcast.id,
             church_id=broadcast.church_id,
@@ -157,8 +160,9 @@ class LiveBroadcastService:
             custom_worship_name=broadcast.custom_worship_name,
             title_override=broadcast.title_override,
             display_title=live_display_title(broadcast),
-            has_entry_password=bool(broadcast.entry_password_hash),
-            youtube_url=broadcast.youtube_url if show_url else "",
+            has_entry_password=bool(broadcast.church.live_entry_password_hash),
+            viewer_approved=viewer_approved,
+            youtube_url="" if viewer_approved is False else broadcast.youtube_url,
             status=broadcast.status,
             started_at=broadcast.started_at,
             ended_at=broadcast.ended_at,
@@ -166,7 +170,8 @@ class LiveBroadcastService:
             updated_at=broadcast.updated_at,
         )
 
-    def _require_church(self, church_id: int) -> None:
+    def _require_church(self, church_id: int) -> Church:
         church = self.churches.get_by_id(church_id)
         if church is None or not church.is_active:
             raise NotFoundError("Church not found")
+        return church

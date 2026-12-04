@@ -123,10 +123,41 @@ void main() {
     expect(find.text('예정'), findsOneWidget);
     expect(find.text('방송 중'), findsOneWidget);
     expect(find.text('종료'), findsOneWidget);
-    expect(find.textContaining('입장 비밀번호 설정됨'), findsOneWidget);
-    expect(find.textContaining('입장 비밀번호 미설정'), findsNWidgets(2));
+    expect(find.text('교회 공통 방송 비밀번호'), findsOneWidget);
     expect(find.text('https://youtu.be/test-live'), findsNothing);
     expect(find.byTooltip('LIVE 방송 등록'), findsOneWidget);
+  });
+
+  testWidgets('방송이 없어도 교회 공통 비밀번호를 설정하고 변경·해제한다', (tester) async {
+    final state = createAdminState(RecordingHomeRepository());
+    final id = state.activeMembership!.church.id;
+    await tester.pumpWidget(
+      AppScope(
+        state: state,
+        child: const MaterialApp(home: LiveBroadcastAdminScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('교회 공통 방송 비밀번호'));
+    await tester.pumpAndSettle();
+    expect(find.text('현재 상태 · 미설정'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '12');
+    await tester.tap(find.text('저장'));
+    await tester.pump();
+    expect(find.text('숫자 6자리를 입력해주세요.'), findsOneWidget);
+    for (final password in ['012345', '654321']) {
+      await tester.enterText(find.byType(TextField), password);
+      await tester.tap(find.text('저장'));
+      await tester.pumpAndSettle();
+      expect(find.text('현재 상태 · 설정됨'), findsOneWidget);
+      expect(await state.liveAccessService.hasPassword(id), isTrue);
+      expect(await state.liveAccessService.hasPassword('other'), isFalse);
+    }
+    await tester.tap(find.text('공통 비밀번호 해제'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('해제'));
+    await tester.pumpAndSettle();
+    expect(await state.liveAccessService.hasPassword(id), isFalse);
   });
 
   testWidgets('LIVE custom type에서만 사용자 지정 예배명 input을 표시한다', (tester) async {
@@ -186,7 +217,6 @@ LiveBroadcast _broadcast(String id, LiveBroadcastStatus status) =>
       broadcastDate: DateTime(2026, 9, 6),
       worshipType: LiveWorshipType.special,
       displayTitle: '$id 방송',
-      hasEntryPassword: status == LiveBroadcastStatus.live,
       youtubeUrl: 'https://youtu.be/test-live',
       status: status,
     );

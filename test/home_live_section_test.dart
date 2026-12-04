@@ -10,6 +10,7 @@ import 'package:church_app/features/home/data/mock_home_repository.dart';
 import 'package:church_app/features/home/domain/home_models.dart';
 import 'package:church_app/features/home/presentation/home_screen.dart';
 import 'package:church_app/features/live/data/mock_live_access_service.dart';
+import 'package:church_app/features/live/presentation/live_player_screen.dart';
 import 'package:church_app/features/notices/data/mock_notice_repository.dart';
 import 'package:church_app/features/notices/domain/notice_models.dart';
 import 'package:church_app/shared/models/user.dart';
@@ -30,6 +31,28 @@ void main() {
 
     expect(find.byType(LiveCard), findsOneWidget);
     expect(find.byType(LiveEmptyCard), findsNothing);
+  });
+
+  testWidgets('승인 회원은 live.access 없이 공통 비밀번호가 있어도 재생 화면으로 이동한다', (tester) async {
+    final store = MockAppDataStore();
+    final user = store.userById('user-a')!;
+    final membership = user.approvedMemberships.first;
+    final state = _state(store, user, membership);
+    expect(state.has(AppPermission.liveAccess), isFalse);
+    state.homeContent = HomeContent(
+      live: LiveBroadcast(
+        id: 'live', churchId: membership.church.id, displayTitle: '예배',
+        worshipType: LiveWorshipType.day, broadcastDate: DateTime(2026),
+        // Avoid starting a platform WebView in this navigation test.
+        youtubeUrl: 'fixture', status: LiveBroadcastStatus.live, hasEntryPassword: true,
+      ),
+      schedules: const [], recentVideos: const [],
+    );
+    await tester.pumpWidget(AppScope(state: state, child: const MaterialApp(home: HomeScreen())));
+    await tester.tap(find.byType(LiveCard));
+    await tester.pumpAndSettle();
+    expect(find.byType(LivePlayerScreen), findsOneWidget);
+    expect(find.text('방송 입장'), findsNothing);
   });
 
   testWidgets('방송이 없으면 LIVE 영역에 empty state를 표시한다', (tester) async {

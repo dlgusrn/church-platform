@@ -61,14 +61,17 @@ def test_playable_live_urls(url: str) -> None:
 
 
 def test_entry_password_format_and_update_semantics() -> None:
-    from app.schemas.live_broadcast import LiveBroadcastUpdateRequest, LiveEntryRequest
+    from app.schemas.live_broadcast import LiveBroadcastUpdateRequest, LiveEntryRequest, LivePasswordUpdate
 
     assert LiveEntryRequest(password="012345").password == "012345"
     for value in ("", "12345", "1234567", "abcdef", "１２３４５６", 123456):
         with pytest.raises(ValidationError):
             LiveEntryRequest(password=value)
-    assert "entry_password" not in LiveBroadcastUpdateRequest().model_fields_set
-    assert "entry_password" in LiveBroadcastUpdateRequest(entry_password=None).model_fields_set
+    assert LivePasswordUpdate(password=None).password is None
+    with pytest.raises(ValidationError):
+        LivePasswordUpdate()
+    with pytest.raises(ValidationError):
+        LiveBroadcastUpdateRequest(entry_password="123456")
 
 
 def test_entry_limit_is_scoped_and_expires(monkeypatch) -> None:

@@ -1,4 +1,4 @@
-"""Bound password verification work per viewer and broadcast in this process."""
+"""Bound password verification work per viewer and church in this process."""
 from collections import OrderedDict
 from threading import Lock
 from time import monotonic
@@ -9,8 +9,8 @@ class LiveEntryLimit:
         self._lock = Lock()
         self._windows: OrderedDict[tuple[int, int], tuple[float, int]] = OrderedDict()
 
-    def allow(self, user_id: int, broadcast_id: int) -> bool:
-        key = (user_id, broadcast_id)
+    def allow(self, user_id: int, church_id: int) -> bool:
+        key = (user_id, church_id)
         with self._lock:
             now = monotonic()
             start, count = self._windows.get(key, (now, 0))

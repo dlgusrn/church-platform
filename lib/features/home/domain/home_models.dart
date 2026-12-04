@@ -89,6 +89,7 @@ class LiveBroadcast {
     this.customWorshipName,
     this.titleOverride,
     this.hasEntryPassword = false,
+    this.viewerApproved,
     this.startedAt,
     this.endedAt,
   });
@@ -103,6 +104,7 @@ class LiveBroadcast {
   final String youtubeUrl;
   final LiveBroadcastStatus status;
   final bool hasEntryPassword;
+  final bool? viewerApproved;
   final DateTime? startedAt;
   final DateTime? endedAt;
 
@@ -120,12 +122,8 @@ class LiveBroadcastDraft {
     required this.worshipType,
     this.customWorshipName,
     this.titleOverride,
-    this.entryPassword,
-    this.removeEntryPassword = false,
   });
 
-  final String? entryPassword;
-  final bool removeEntryPassword;
   final LiveWorshipType worshipType;
   final String? customWorshipName;
   final DateTime broadcastDate;

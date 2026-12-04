@@ -312,23 +312,25 @@ Override 변경이 기존 Access Token에도 즉시 반영됩니다.
 
 - `GET/POST /api/v1/churches/{church_id}/worship-schedules`
 - `PATCH /api/v1/churches/{church_id}/worship-schedules/{schedule_id}`
+- `GET/PATCH /api/v1/churches/{church_id}/live-broadcasts/password`
 - `GET /api/v1/churches/{church_id}/live-broadcasts/current`
 - `POST /api/v1/churches/{church_id}/live-broadcasts/{broadcast_id}/enter`
 - `GET/POST /api/v1/churches/{church_id}/live-broadcasts`
 - `PATCH /api/v1/churches/{church_id}/live-broadcasts/{broadcast_id}`
 
 예배 일정은 `schedule.view`/`schedule.manage`, LIVE 관리는 `live.manage`를 사용합니다.
-`live.access`는 기존 시청 비밀번호 우회 권한이며 관리 권한으로 사용하지 않습니다.
+기존 `live.access` 코드는 호환을 위해 남아 있지만 시청 여부는 해당 교회의 가입 승인 상태로 결정합니다.
 
 예배시간 안내(`worship_schedules`)는 요일명을 포함한 독립 안내 정보이며, LIVE는
 연결 일정이 아닌 자체 `worship_type`(낮예배/밤예배/11시기도/특별성회/사용자 지정)으로
 제목을 구성합니다.
 
-방송 등록·수정 시 `entry_password`에 숫자 6자리 문자열을 전달합니다. 수정 시 생략하면 유지하고
-null을 보내면 해제합니다. 응답에는 설정 여부인 `has_entry_password`만 포함합니다.
-시청 권한이 없는 회원에게 current 응답의 `youtube_url`은 빈 문자열입니다.
-승인 또는 가입 대기 회원은 방송 중에 enter로 `{"password":"012345"}` 형식의 본문을 보내고
-확인에 성공하면 재생 주소를 받습니다. 배포 순서와 제한은 [개발 진행표](../STABILITY.md)에 있습니다.
+관리자는 교회별 password 경로에 PATCH로 `{"password":"012345"}`를 보내 설정하거나 변경합니다.
+`{"password":null}`은 해제입니다. GET과 PATCH는 설정 여부인 `has_entry_password`만 반환합니다.
+개별 방송 생성·수정에서 `entry_password`를 보내면 422를 반환합니다.
+current 응답은 승인 여부를 `viewer_approved`로 표시합니다. 승인 회원에게만 재생 주소를 제공합니다.
+승인 대기 회원은 공통 비밀번호가 설정된 경우 방송 중에 enter로 `{"password":"012345"}`를 보내고
+확인에 성공하면 재생 주소를 받습니다. 배포 순서는 [개발 진행표](../STABILITY.md)를 참고하세요.
 
 current LIVE는 `status=live`인 방송 중 방송 날짜와 id가 가장 최근인 하나만 반환합니다.
 `scheduled`와 `ended`는 반환하지 않습니다.

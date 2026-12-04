@@ -39,8 +39,15 @@ class LiveEntryResponse(BaseModel):
     youtube_url: str
 
 
-class _LiveWorshipTypeFields(BaseModel):
-    entry_password: EntryPassword | None = Field(default=None, repr=False)
+class LivePasswordUpdate(BaseModel, extra="forbid"):
+    password: EntryPassword | None = Field(repr=False)
+
+
+class LivePasswordStatus(BaseModel):
+    has_entry_password: bool
+
+
+class _LiveWorshipTypeFields(BaseModel, extra="forbid"):
     worship_type: LiveWorshipType | None = None
     custom_worship_name: str | None = Field(default=None, max_length=100)
 
@@ -111,6 +118,7 @@ class LiveBroadcastUpdateRequest(_LiveWorshipTypeFields):
 
 
 class LiveBroadcastResponse(BaseModel):
+    viewer_approved: bool | None = None
     has_entry_password: bool
     id: int
     church_id: int

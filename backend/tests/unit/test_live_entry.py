@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from itertools import count
 from unittest import TestCase
 
 from sqlalchemy import create_engine, event
@@ -6,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ForbiddenError, NotFoundError
 from app.models.live_broadcast import LiveBroadcast
-from app.models import Base, Church, ChurchMembership, Permission, Role, RolePermission, User
+from app.models import Base, Church, ChurchMembership, Role, User
 from app.models.enums import MembershipStatus
 from app.schemas.live_broadcast import LiveBroadcastCreateRequest, LiveBroadcastUpdateRequest
 from app.services.live_broadcast_service import LiveBroadcastService
@@ -25,32 +26,45 @@ class LiveEntryTest(TestCase):
             session.add_all([
                 Church(id=1, name="A", code="a"), Church(id=2, name="B", code="b"),
                 User(id=1, name="회원", password_hash="unused"),
-                Permission(id=1, name="시청", code="live.access"),
                 Role(id=1, name="성도", code="member"),
-                RolePermission(role_id=1, permission_id=1), member,
+                member,
             ])
             session.commit()
             # SQLite only auto-generates IDs for INTEGER, not BIGINT.
+            ids = count(1)
+
             @event.listens_for(session, "before_flush")
             def assign_id(session, _context, _instances):
                 for item in session.new:
                     if isinstance(item, LiveBroadcast) and item.id is None:
-                        item.id = 1
+                        item.id = next(ids)
 
             service = LiveBroadcastService(session)
             video = "https://youtu.be/example"
             live = service.create(1, LiveBroadcastCreateRequest(
                 broadcast_date="2026-12-04", worship_type="special", status="live",
-                youtube_url=video, entry_password="012345",
+                youtube_url=video,
             ))
-            self.assertTrue(live.has_entry_password)
+            self.assertFalse(live.has_entry_password)
+            service.set_password(1, "012345")
+            self.assertFalse(service.password_status(2).has_entry_password)
+            second = service.create(1, LiveBroadcastCreateRequest(
+                broadcast_date="2026-12-03", worship_type="special", status="live",
+                youtube_url=video,
+            ))
+            self.assertEqual(service.enter(1, second.id, 1, "012345"), video)
+            self.assertTrue(service.current(1, 1).has_entry_password)
             self.assertEqual(service.current(1, 1).youtube_url, "")
             self.assertEqual(service.enter(1, live.id, 1, "012345"), video)
             with self.assertRaises(ForbiddenError):
                 service.enter(2, live.id, 1, "012345")
             member.status = MembershipStatus.APPROVED
             session.commit()
+            self.assertTrue(service.current(1, 1).viewer_approved)
             self.assertEqual(service.current(1, 1).youtube_url, video)
+            service.set_password(1, None)
+            self.assertEqual(service.current(1, 1).youtube_url, video)
+            service.set_password(1, "012345")
             member.status = MembershipStatus.REJECTED
             session.commit()
             with self.assertRaises(ForbiddenError):
@@ -59,11 +73,12 @@ class LiveEntryTest(TestCase):
             session.commit()
             service.update(1, live.id, LiveBroadcastUpdateRequest(title_override="새 제목"))
             self.assertEqual(service.enter(1, live.id, 1, "012345"), video)
-            service.update(1, live.id, LiveBroadcastUpdateRequest(entry_password="654321"))
+            service.set_password(1, "654321")
+            self.assertEqual(service.enter(1, second.id, 1, "654321"), video)
             with self.assertRaises(ForbiddenError):
                 service.enter(1, live.id, 1, "012345")
             self.assertEqual(service.enter(1, live.id, 1, "654321"), video)
-            service.update(1, live.id, LiveBroadcastUpdateRequest(entry_password=None))
+            service.set_password(1, None)
             self.assertFalse(service.current(1, 1).has_entry_password)
             with self.assertRaises(ForbiddenError):
                 service.enter(1, live.id, 1, "654321")

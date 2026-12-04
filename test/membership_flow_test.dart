@@ -55,7 +55,7 @@ createFixture() {
       membershipRepository: MockMembershipRepository(store),
       roleRepository: MockRoleRepository(store),
       homeRepository: home,
-      liveAccessService: MockLiveAccessService(),
+      liveAccessService: home.liveAccess,
       noticeRepository: MockNoticeRepository(),
     ),
   );
@@ -195,6 +195,10 @@ void main() {
       fixture.state.churches.first,
       onboarding: true,
     );
+    await fixture.state.liveAccessService.setPassword(
+      pending!.church.id,
+      '012345',
+    );
     await tester.pumpWidget(ChurchApp(appState: fixture.state));
     await tester.tap(find.text('생방송 입장'));
     await tester.pump(const Duration(milliseconds: 100));
@@ -207,7 +211,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(fixture.state.status, AppSessionStatus.signedOut);
     expect(
-      fixture.store.userById(pending!.userId)!.memberships.single.status,
+      fixture.store.userById(pending.userId)!.memberships.single.status,
       MembershipStatus.pending,
     );
   });
@@ -233,7 +237,6 @@ void main() {
           youtubeUrl: live.youtubeUrl,
           status: status,
           worshipType: live.worshipType,
-          removeEntryPassword: true,
         ),
       );
       await tester.pumpWidget(ChurchApp(appState: fixture.state));
@@ -244,7 +247,7 @@ void main() {
         find.text(
           status == LiveBroadcastStatus.ended
               ? '현재 진행 중인 생방송이 없습니다.'
-              : '이 방송에는 입장 비밀번호가 설정되어 있지 않습니다. 교회 관리자에게 비밀번호 설정을 요청해주세요.',
+              : '교회 공통 방송 비밀번호가 설정되지 않았습니다. 관리자에게 문의해주세요.',
         ),
         findsOneWidget,
       );
@@ -716,6 +719,32 @@ void main() {
     );
   });
 
+  testWidgets('다른 교회 승인 권한은 대기 중인 교회의 공통 비밀번호를 대신하지 않는다', (tester) async {
+    final fixture = createFixture();
+    await tester.runAsync(
+      () => fixture.state.signIn(
+        loginId: 'member@church.app',
+        password: 'test1234',
+      ),
+    );
+    final active = fixture.state.activeMembership!;
+    final church = fixture.state.joinableChurches.first;
+    await fixture.state.requestJoin(church, onboarding: false);
+    await fixture.state.liveAccessService.setPassword(church.id, '012345');
+    await tester.pumpWidget(ChurchApp(appState: fixture.state));
+    await tester.tap(find.text('더보기').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('교회 가입 현황'));
+    await tester.pumpAndSettle();
+    final button = find.text('${church.name} 생방송 입장');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(find.text('방송 입장'), findsOneWidget);
+    expect(fixture.state.activeMembership?.id, active.id);
+  });
+
   test('Case 7: pending Membership은 권한 없이 LIVE 비밀번호로 입장한다', () async {
     final fixture = createFixture();
     await fixture.state.register(
@@ -729,6 +758,10 @@ void main() {
     );
     expect(pending!.effectivePermissions, isEmpty);
     expect(fixture.state.has(AppPermission.liveAccess), isFalse);
+    await fixture.state.liveAccessService.setPassword(
+      pending.church.id,
+      '123456',
+    );
     final grant = await fixture.state.liveAccessService.verifyPassword(
       churchId: pending.church.id,
       liveId: 'pending-live',

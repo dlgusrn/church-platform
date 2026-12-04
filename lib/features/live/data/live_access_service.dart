@@ -15,5 +15,6 @@ abstract interface class LiveAccessService {
     required String liveId,
     required String password,
   });
-  LiveAccessGrant grantByPermission(String liveId);
+  Future<bool> hasPassword(String churchId);
+  Future<bool> setPassword(String churchId, String? password);
 }

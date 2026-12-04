@@ -23,6 +23,8 @@ class Church(TimestampMixin, Base):
     code: Mapped[str] = mapped_column(String(80), nullable=False, unique=True, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
 
+    live_entry_password_hash: Mapped[str | None] = mapped_column(String(255))
+
     memberships: Mapped[list["ChurchMembership"]] = relationship(back_populates="church")
     roles: Mapped[list["Role"]] = relationship(back_populates="church")
     worship_schedules: Mapped[list["WorshipSchedule"]] = relationship(
