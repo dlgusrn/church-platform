@@ -4,6 +4,7 @@ from app.api.v1 import (
     auth,
     audio,
     churches,
+    expenses,
     health,
     live_broadcasts,
     memberships,
@@ -59,3 +60,4 @@ router.include_router(
 )
 router.include_router(notifications.router, prefix="/notifications", tags=["notifications"])
 router.include_router(audio.router, prefix="/churches/{church_id}/audio", tags=["audio"])
+router.include_router(expenses.router, prefix="/churches/{church_id}/expenses", tags=["expenses"])

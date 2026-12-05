@@ -1,4 +1,7 @@
+import '../expenses/expense_screen.dart';
+
 import 'package:flutter/material.dart';
+
 import '../../notices/presentation/notices_screen.dart';
 
 import '../../../app/app_scope.dart';
@@ -34,17 +37,13 @@ class WorkScreen extends StatelessWidget {
           (
             name: '지출결의',
             icon: Icons.receipt_long_outlined,
-            permissions: {
-              AppPermission.expenseView,
-              AppPermission.expenseCreate,
-              AppPermission.expenseUpdate,
-              AppPermission.expenseApprove,
-            },
+            permissions: expensePermissions,
           ),
           (
             name: '전자결재',
             icon: Icons.approval_outlined,
             permissions: {
+              ...expensePermissions,
               AppPermission.approvalView,
               AppPermission.approvalCreate,
               AppPermission.approvalApprove,
@@ -84,12 +83,24 @@ class WorkScreen extends StatelessWidget {
           return Card(
             child: InkWell(
               borderRadius: BorderRadius.circular(20),
-              onTap: module.name == '공지사항'
-                  ? () => Navigator.push(context, MaterialPageRoute(
-                      builder: (_) => const NoticesScreen()))
+              onTap: module.name == '지출결의' || module.name == '전자결재'
+                  ? () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            ExpenseScreen(inbox: module.name == '전자결재'),
+                      ),
+                    )
+                  : module.name == '공지사항'
+                  ? () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const NoticesScreen()),
+                    )
                   : () => ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('${module.name} 기능은 다음 단계에서 구현됩니다.')),
-              ),
+                      SnackBar(
+                        content: Text('${module.name} 기능은 다음 단계에서 구현됩니다.'),
+                      ),
+                    ),
               child: Padding(
                 padding: const EdgeInsets.all(18),
                 child: Column(

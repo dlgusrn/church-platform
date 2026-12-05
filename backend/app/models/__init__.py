@@ -1,3 +1,4 @@
+from app.models.expense import Expense
 from app.models.audio import Audio
 from app.models.notification import Notification, PushDevice, Delivery
 from app.models.base import Base
@@ -15,6 +16,7 @@ from app.models.worship_schedule import WorshipSchedule
 from app.models.video import Video, VideoCategory, VideoCollection
 
 __all__ = [
+    "Expense",
     "Audio",
     "Base",
     "Church",

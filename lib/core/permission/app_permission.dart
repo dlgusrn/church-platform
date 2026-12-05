@@ -60,6 +60,12 @@ const videoNavigationPermissions = {
   AppPermission.vodView,
   AppPermission.mediaVideoView,
 };
+const expensePermissions = {
+  AppPermission.expenseView,
+  AppPermission.expenseCreate,
+  AppPermission.expenseUpdate,
+  AppPermission.expenseApprove,
+};
 const workNavigationPermissions = {
   AppPermission.noticeView,
   AppPermission.noticeCreate,
@@ -67,10 +73,7 @@ const workNavigationPermissions = {
   AppPermission.noticeDelete,
   AppPermission.scheduleView,
   AppPermission.scheduleManage,
-  AppPermission.expenseView,
-  AppPermission.expenseCreate,
-  AppPermission.expenseUpdate,
-  AppPermission.expenseApprove,
+  ...expensePermissions,
   AppPermission.approvalView,
   AppPermission.approvalCreate,
   AppPermission.approvalApprove,

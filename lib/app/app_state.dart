@@ -1,3 +1,4 @@
+import '../features/work/expenses/expense_repository.dart';
 import '../features/audio/audio_repository.dart';
 import 'package:flutter/foundation.dart';
 
@@ -57,6 +58,7 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
     required this.homeRepository,
     required this.liveAccessService,
     required this.noticeRepository,
+    this.expenseRepository,
     this.audioRepository,
     this.videoRepository,
     this.popupNoticeRepository,
@@ -71,6 +73,7 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
   final HomeRepository homeRepository;
   final LiveAccessService liveAccessService;
   final NoticeRepository noticeRepository;
+  final ExpenseRepository? expenseRepository;
   final AudioRepository? audioRepository;
   final VideoRepository? videoRepository;
   final PopupNoticeRepository? popupNoticeRepository;
