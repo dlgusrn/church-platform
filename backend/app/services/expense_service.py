@@ -1,6 +1,10 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
+
+from app.models.notification import Notification
+from app.services.notifications import publish
+from app.services.expense_details import ExpenseDetails
 
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError, RequestValidationError
 from app.models.expense import Expense
@@ -9,7 +13,7 @@ from app.schemas.expense import ExpenseRead
 from app.services.permission_service import get_permission_breakdown
 
 
-class ExpenseService:
+class ExpenseService(ExpenseDetails):
     def __init__(self, session, user, church_id):
         self.session = session
         self.user = user
@@ -17,6 +21,7 @@ class ExpenseService:
         membership = MembershipRepository(session).get_by_user_and_church(user.id, church_id)
         if not membership:
             raise ForbiddenError("교회 소속을 확인해 주세요.")
+        self.church_name = membership.church.name
         access = get_permission_breakdown(membership)
         self.codes = access.effective_permissions
         self.can_create = "expense.create" in self.codes
@@ -44,7 +49,8 @@ class ExpenseService:
 
     def read(self, row):
         return ExpenseRead(**{key: getattr(row, key) for key in ExpenseRead.model_fields
-                              if key != "actions"}, actions=self.actions(row))
+                              if key not in ("actions", "church_name")},
+                           church_name=self.church_name, actions=self.actions(row))
 
     def visible(self):
         own = Expense.author_id == self.user.id
@@ -77,14 +83,14 @@ class ExpenseService:
         if not self.can_create:
             raise ForbiddenError("지출결의 작성 권한이 없습니다.")
         row = Expense(church_id=self.church_id, author_id=self.user.id,
-                      author_name=self.user.name, **body.model_dump())
+                      author_name=self.user.name, **self.document(body))
         self.session.add(row)
         self.session.commit()
         return self.read(row)
 
     def edit(self, item_id, body):
         row = self.locked(item_id, body.version, "edit")
-        for key, value in body.model_dump(exclude={"version"}).items():
+        for key, value in self.document(body, row.items).items():
             setattr(row, key, value)
         row.version += 1
         self.session.commit()
@@ -98,10 +104,16 @@ class ExpenseService:
                      at=datetime.now(UTC).isoformat(), comment=body.comment, total=row.total)
         if body.action == "submit":
             event["document"] = dict(title=row.title, spent_on=row.spent_on.isoformat(),
-                                     department=row.department, note=row.note, items=row.items)
+                                     department=row.department, note=row.note, items=row.items, receipts=row.receipts)
         row.history = [*row.history, event]
         row.status = {"submit": "pending", "withdraw": "draft", "approve": "approved",
                       "reject": "rejected"}[body.action]
         row.version += 1
+        # Replace stale requests and their queued deliveries in the same transaction.
+        self.session.execute(delete(Notification).where(
+            Notification.kind == "expense", Notification.source_id == row.id
+        ))
+        if body.action != "withdraw":
+            publish(self.session, "expense", row)
         self.session.commit()
         return self.read(row)

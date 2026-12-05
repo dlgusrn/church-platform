@@ -5,8 +5,10 @@ import 'expense_repository.dart';
 
 class _Line {
   _Line([Json? item])
-    : name = TextEditingController(text: item?['description']),
+    : category = item?['category_id'],
+      name = TextEditingController(text: item?['description']),
       amount = TextEditingController(text: item?['amount']?.toString());
+  int? category;
   final TextEditingController name, amount;
   int get value => int.tryParse(amount.text) ?? 0;
   void dispose() {
@@ -44,6 +46,7 @@ class _Editor extends State<ExpenseEditor> {
     else
       for (final item in widget.original!['items']) _Line(item),
   ];
+  late Future<List<Json>> categories = widget.repo.categories(widget.church);
   bool busy = false;
   String get day => date.toIso8601String().split('T').first;
   @override
@@ -68,7 +71,11 @@ class _Editor extends State<ExpenseEditor> {
         'note': note.text.trim(),
         'items': [
           for (final line in lines)
-            {'description': line.name.text.trim(), 'amount': line.value},
+            {
+              'category_id': line.category,
+              'description': line.name.text.trim(),
+              'amount': line.value,
+            },
         ],
       });
       if (mounted) Navigator.pop(context, result);
@@ -132,6 +139,51 @@ class _Editor extends State<ExpenseEditor> {
                     padding: const EdgeInsets.only(top: 16),
                     child: Column(
                       children: [
+                        FutureBuilder<List<Json>>(
+                          future: categories,
+                          builder: (context, s) {
+                            if (s.hasError)
+                              return TextButton(
+                                onPressed: () => setState(
+                                  () => categories = widget.repo.categories(
+                                    widget.church,
+                                  ),
+                                ),
+                                child: const Text('지출 항목 다시 불러오기'),
+                              );
+                            if (!s.hasData)
+                              return const LinearProgressIndicator();
+                            final options = s.requireData.where(
+                              (c) =>
+                                  c['active'] == true ||
+                                  c['id'] == line.category,
+                            );
+                            return DropdownButtonFormField<int>(
+                              initialValue: line.category ?? 0,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: '지출 항목',
+                              ),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: 0,
+                                  child: Text('미분류'),
+                                ),
+                                for (final c in options)
+                                  DropdownMenuItem<int>(
+                                    value: c['id'],
+                                    child: Text(
+                                      c['name'],
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (v) =>
+                                  line.category = v == 0 ? null : v,
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 10),
                         TextFormField(
                           controller: line.name,
                           maxLength: 150,
@@ -208,7 +260,7 @@ class _Editor extends State<ExpenseEditor> {
                   ),
                 ),
                 const Text(
-                  '저장 후 상세 화면에서 상신할 수 있습니다.',
+                  '저장 후 상세 화면에서 영수증을 첨부하고 상신할 수 있습니다.',
                   textAlign: TextAlign.center,
                 ),
               ],

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../../core/network/api_client.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -35,6 +37,41 @@ class ExpenseRepository {
       ),
     );
   }
+
+  Future<Json> detail(String church, int id) async =>
+      await client.get('${path(church)}/$id');
+  Future<List<Json>> categories(String church) async =>
+      List<Json>.from(await client.get('${path(church)}/categories'));
+  Future<void> category(
+    String church,
+    int? id,
+    String name,
+    bool active,
+  ) async {
+    final url = '${path(church)}/categories';
+    final body = {'name': name, 'active': active};
+    if (id == null) {
+      await client.post(url, body: body);
+    } else {
+      await client.patch('$url/$id', body: body);
+    }
+  }
+
+  Future<Json> monthly(String church, DateTime month) async => await client.get(
+    '${path(church)}/monthly?year=${month.year}&month=${month.month}',
+  );
+  String receipts(String church, Json row) =>
+      "${path(church)}/${row['id']}/receipts";
+  Future<Uint8List> image(String church, Json row, int id) async =>
+      Uint8List.fromList(await client.getBytes('${receipts(church, row)}/$id'));
+  Future<Json> attach(String church, Json row, Uint8List bytes) async =>
+      await client.putMultipart(
+        "${receipts(church, row)}?version=${row['version']}",
+        bytes: bytes,
+        filename: 'receipt.jpg',
+      );
+  Future<Json> remove(String church, Json row, int id) async => await client
+      .delete("${receipts(church, row)}/$id?version=${row['version']}");
 
   Future<Json> save(String church, Json? original, Json body) async {
     if (original == null) return await client.post(path(church), body: body);

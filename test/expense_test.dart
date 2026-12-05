@@ -1,9 +1,20 @@
+import 'package:church_app/features/work/expenses/expense_print.dart';
+import 'package:church_app/features/work/expenses/expense_reports.dart';
 import 'package:church_app/features/work/expenses/expense_repository.dart';
 import 'package:church_app/features/work/expenses/expense_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class Repo extends Fake implements ExpenseRepository {
+  @override
+  Future<List<Json>> categories(String church) async => [];
+  @override
+  Future<Json> monthly(String church, DateTime month) async => {
+    'scope': 'mine',
+    'count': 1,
+    'total': 12000,
+    'categories': {'간식비': 12000},
+  };
   Json? doc;
   bool awaitingOnly = false;
   @override
@@ -51,6 +62,68 @@ class Repo extends Fake implements ExpenseRepository {
 }
 
 void main() {
+  test('출력 양식에 한글, 금액, 영수증을 포함하고 사용자 HTML을 이스케이프한다', () {
+    final html = expenseHtml(
+      {
+        'title': '<script>',
+        'church_name': '하늘문',
+        'id': 1,
+        'status': 'approved',
+        'items': [
+          {'description': 'A&B', 'amount': 12000, 'category': '간식비'},
+        ],
+        'total': 12000,
+        'history': [],
+      },
+      ['YWJj'],
+    );
+    expect(html, contains('하늘문'));
+    expect(html, contains('12,000원'));
+    expect(html, contains('A&amp;B'));
+    expect(html, isNot(contains('<script>')));
+    expect(html, contains('data:image/jpeg;base64,YWJj'));
+  });
+  testWidgets('월별 개인 통계와 항목 관리 권한', (t) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: ExpenseReport(repo: Repo(), church: '1', manage: false),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('간식비'), findsOneWidget);
+    expect(find.textContaining('내 지출'), findsOneWidget);
+    expect(find.text('교회 지출 항목 관리'), findsNothing);
+    await t.tap(find.byTooltip('이전 달'));
+    await t.pumpAndSettle();
+    final now = DateTime.now(), prev = DateTime(now.year, now.month - 1);
+    expect(find.text('${prev.year}년 ${prev.month}월'), findsOneWidget);
+  });
+  testWidgets('승인 문서는 영수증과 출력만 노출하고 첨부와 제외는 숨긴다', (t) async {
+    final repo = Repo();
+    final row = await repo.save('1', null, {
+      'title': '식비',
+      'spent_on': '2026-12-05',
+      'department': '',
+      'note': '',
+      'items': [],
+    });
+    row.addAll({
+      'status': 'approved',
+      'actions': [],
+      'receipts': [7],
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: ExpenseDetail(repo: repo, church: '1', initial: row),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('영수증 1'), findsOneWidget);
+    expect(find.byTooltip('PDF 출력'), findsOneWidget);
+    expect(find.text('영수증 첨부'), findsNothing);
+    expect(find.byTooltip('영수증 제외'), findsNothing);
+  });
+
   test('원화 합계 표시', () {
     expect(won(0), '0원');
     expect(won(123456789), '123,456,789원');

@@ -4,6 +4,9 @@ import '../../../app/app_scope.dart';
 import '../../../core/permission/app_permission.dart';
 import 'expense_repository.dart';
 import 'expense_editor.dart';
+import 'expense_reports.dart';
+import 'expense_print.dart';
+import 'receipt_view.dart';
 
 class ExpenseScreen extends StatelessWidget {
   const ExpenseScreen({super.key, required this.inbox});
@@ -29,6 +32,9 @@ class ExpenseScreen extends StatelessWidget {
       repo: repo,
       church: church,
       inbox: inbox,
+      manageCategories: state.effectivePermissions.contains(
+        AppPermission.churchManage,
+      ),
       approver: state.effectivePermissions.contains(
         AppPermission.expenseApprove,
       ),
@@ -45,10 +51,11 @@ class ExpenseList extends StatefulWidget {
     required this.inbox,
     required this.create,
     this.approver = false,
+    this.manageCategories = false,
   });
   final ExpenseRepository repo;
   final String church;
-  final bool inbox, create, approver;
+  final bool inbox, create, approver, manageCategories;
   @override
   State<ExpenseList> createState() => _ListState();
 }
@@ -100,7 +107,7 @@ class _ListState extends State<ExpenseList> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => _Detail(
+        builder: (_) => ExpenseDetail(
           repo: widget.repo,
           church: widget.church,
           initial: selected,
@@ -115,6 +122,20 @@ class _ListState extends State<ExpenseList> {
     appBar: AppBar(
       title: Text(widget.inbox ? '전자결재' : '지출결의'),
       actions: [
+        IconButton(
+          tooltip: '월별 통계 및 항목 관리',
+          icon: const Icon(Icons.bar_chart),
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ExpenseReport(
+                repo: widget.repo,
+                church: widget.church,
+                manage: widget.manageCategories,
+              ),
+            ),
+          ),
+        ),
         IconButton(
           tooltip: '새로고침',
           onPressed: busy ? null : () => load(),
@@ -187,8 +208,9 @@ class _ListState extends State<ExpenseList> {
   );
 }
 
-class _Detail extends StatefulWidget {
-  const _Detail({
+class ExpenseDetail extends StatefulWidget {
+  const ExpenseDetail({
+    super.key,
     required this.repo,
     required this.church,
     required this.initial,
@@ -197,12 +219,56 @@ class _Detail extends StatefulWidget {
   final String church;
   final Json initial;
   @override
-  State<_Detail> createState() => _DetailState();
+  State<ExpenseDetail> createState() => _DetailState();
 }
 
-class _DetailState extends State<_Detail> {
+class _DetailState extends State<ExpenseDetail> {
   late Json row = widget.initial;
   bool busy = false;
+  Future<void> run(Future<void> Function() operation, String message) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await operation();
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> add() async {
+    final bytes = await pickReceipt(context);
+    if (bytes == null || !mounted) return;
+    row = await widget.repo.attach(widget.church, row, bytes);
+  }
+
+  Future<void> remove(int id) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('현재 문서에서 영수증을 제외할까요?'),
+        content: const Text('이미 상신한 영수증은 결재 이력에 남습니다.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('취소'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('제외'),
+          ),
+        ],
+      ),
+    );
+    if (yes == true && mounted)
+      row = await widget.repo.remove(widget.church, row, id);
+  }
+
+  void view(int id) =>
+      viewReceipt(context, widget.repo.image(widget.church, row, id));
   Future<void> act(String action) async {
     if (busy) return;
     if (action == 'edit') {
@@ -247,11 +313,46 @@ class _DetailState extends State<_Detail> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: Scaffold(
-      appBar: AppBar(title: const Text('지출결의서')),
+      appBar: AppBar(
+        title: const Text('지출결의서'),
+        actions: [
+          IconButton(
+            tooltip: 'PDF 출력',
+            icon: const Icon(Icons.print_outlined),
+            onPressed: busy
+                ? null
+                : () => run(
+                    () => printExpense(widget.repo, widget.church, row),
+                    '출력할 수 없습니다. 최신 문서인지 확인하고 앱을 다시 빌드해 주세요.',
+                  ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: (row['actions'] as List).isEmpty
+          ? null
+          : SafeArea(
+              minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Row(
+                children: [
+                  for (final action in row['actions'])
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: FilledButton(
+                          onPressed: busy ? null : () => act(action),
+                          child: Text(labels[action]!),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            if (busy) const LinearProgressIndicator(),
+            if (row['church_name'] != null) Text(row['church_name']),
             Text("#${row['id']}  ·  ${statuses[row['status']]}"),
             const SizedBox(height: 10),
             Text(
@@ -269,7 +370,12 @@ class _DetailState extends State<_Detail> {
             for (final item in row['items'])
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(item['description']),
+                title: Text(
+                  [
+                    if ((item['category'] ?? '') != '') item['category'],
+                    item['description'],
+                  ].join(' · '),
+                ),
                 subtitle: Text(won(item['amount'])),
               ),
             Text(
@@ -279,10 +385,70 @@ class _DetailState extends State<_Detail> {
             ),
             if (row['note'] != '') Text(row['note']),
             const Divider(height: 36),
+            Text('영수증', style: Theme.of(context).textTheme.titleMedium),
+            for (final entry
+                in (row['receipts'] as List? ?? []).asMap().entries)
+              ListTile(
+                leading: const Icon(Icons.receipt_long),
+                title: Text('영수증 ${entry.key + 1}'),
+                onTap: () => view(entry.value),
+                trailing: row['actions'].contains('edit')
+                    ? IconButton(
+                        tooltip: '영수증 제외',
+                        icon: const Icon(Icons.close),
+                        onPressed: busy
+                            ? null
+                            : () => run(
+                                () => remove(entry.value),
+                                '제외하지 못했습니다. 문서를 다시 확인해 주세요.',
+                              ),
+                      )
+                    : null,
+              ),
+            if (row['actions'].contains('edit') &&
+                (row['receipts'] as List? ?? []).length < 10)
+              OutlinedButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => run(
+                        add,
+                        '첨부하지 못했습니다. 사진 권한, 파일 크기(5MB 이하), 문서 상태를 확인해 주세요.',
+                      ),
+                icon: const Icon(Icons.add_a_photo_outlined),
+                label: const Text('영수증 첨부'),
+              ),
+            const Divider(height: 36),
             if ((row['history'] as List).isNotEmpty)
               Text('결재 이력', style: Theme.of(context).textTheme.titleMedium),
             for (final event in row['history'])
               ListTile(
+                onTap: (event['document']?['receipts'] as List? ?? []).isEmpty
+                    ? null
+                    : () => showModalBottomSheet<void>(
+                        context: context,
+                        builder: (ctx) => SafeArea(
+                          child: ListView(
+                            shrinkWrap: true,
+                            children: [
+                              for (final entry
+                                  in (event['document']['receipts'] as List)
+                                      .asMap()
+                                      .entries)
+                                ListTile(
+                                  title: Text('상신 당시 영수증 ${entry.key + 1}'),
+                                  onTap: () {
+                                    Navigator.pop(ctx);
+                                    view(entry.value);
+                                  },
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                trailing:
+                    (event['document']?['receipts'] as List? ?? []).isEmpty
+                    ? null
+                    : const Icon(Icons.attach_file),
                 contentPadding: EdgeInsets.zero,
                 title: Text("${labels[event['action']]} · ${event['actor']}"),
                 subtitle: Text(
@@ -294,14 +460,6 @@ class _DetailState extends State<_Detail> {
                     won(event['total']),
                     if (event['comment'] != '') event['comment'],
                   ].join(' · '),
-                ),
-              ),
-            for (final action in row['actions'])
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: FilledButton(
-                  onPressed: busy ? null : () => act(action),
-                  child: Text(labels[action]!),
                 ),
               ),
           ],

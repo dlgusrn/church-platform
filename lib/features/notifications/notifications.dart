@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/network/api_client.dart';
+import '../work/expenses/expense_repository.dart';
+import '../work/expenses/expense_screen.dart';
 
 class Notifications {
   Notifications(this.client);
@@ -168,6 +170,21 @@ class _InboxState extends State<InboxScreen> {
       content = await widget.service.read(item['id'] as int);
       if (!mounted) return;
       setState(() => item['read'] = true);
+      if (item['kind'] == 'expense') {
+        final repo = ExpenseRepository(widget.service.client);
+        final church = item['church_id'].toString();
+        final row = await repo.detail(church, item['source_id']);
+        if (!mounted) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) =>
+                ExpenseDetail(repo: repo, church: church, initial: row),
+          ),
+        );
+        if (mounted) await load();
+        return;
+      }
     } catch (_) {
       if (mounted) setState(() => error = '알림을 열 수 없습니다. 목록을 새로고침해 주세요.');
       return;
@@ -218,7 +235,7 @@ class _InboxState extends State<InboxScreen> {
               title: const Text('이 기기에서 푸시 알림 받기'),
               subtitle: Text(
                 ready
-                    ? '공지 등록, 생방송 시작, 가입 승인 소식을 받습니다.'
+                    ? '공지, 생방송, 가입 승인, 지출결의 알림을 받습니다.'
                     : '휴대폰 푸시 발송 준비 중입니다. 새 소식은 알림함에서 확인할 수 있습니다.',
               ),
               value: enabled,
@@ -242,6 +259,7 @@ class _InboxState extends State<InboxScreen> {
                 leading: Icon(switch (item['kind']) {
                   'live' => Icons.live_tv,
                   'approval' => Icons.how_to_reg,
+                  'expense' => Icons.receipt_long_outlined,
                   _ => Icons.campaign_outlined,
                 }),
                 title: Text(

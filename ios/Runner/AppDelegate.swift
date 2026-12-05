@@ -1,6 +1,7 @@
 import Flutter
 import Security
 import UIKit
+import WebKit
 import UserNotifications
 
 @main
@@ -68,6 +69,15 @@ import UserNotifications
       NSLog("SecureTokenStorage registrar is unavailable")
       return
     }
+    let printer = ExpensePrinter()
+    FlutterMethodChannel(name: "church_app/expense_print", binaryMessenger: registrar.messenger())
+      .setMethodCallHandler { call, result in
+        guard call.method == "print", let html = call.arguments as? String else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        printer.start(html, result)
+      }
     FlutterMethodChannel(name: "church_app/push", binaryMessenger: registrar.messenger())
       .setMethodCallHandler { call, result in
         guard call.method == "token" else { result(FlutterMethodNotImplemented); return }
@@ -155,5 +165,74 @@ private enum SecureTokenStorage {
     guard createStatus == errSecSuccess else {
       throw NSError(domain: NSOSStatusErrorDomain, code: Int(createStatus))
     }
+  }
+}
+
+private final class ExpensePages: UIPrintPageRenderer {
+  override var paperRect: CGRect { CGRect(x: 0, y: 0, width: 595, height: 842) }
+  override var printableRect: CGRect { paperRect.insetBy(dx: 36, dy: 36) }
+}
+
+private final class ExpensePrinter: NSObject, WKNavigationDelegate {
+  private var page: WKWebView?
+  private var callback: FlutterResult?
+
+  func start(_ html: String, _ result: @escaping FlutterResult) {
+    guard callback == nil else {
+      result(FlutterError(code: "busy", message: nil, details: nil))
+      return
+    }
+    callback = result
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    config.defaultWebpagePreferences.allowsContentJavaScript = false
+    let view = WKWebView(frame: ExpensePages().printableRect, configuration: config)
+    page = view
+    view.navigationDelegate = self
+    view.loadHTMLString(html, baseURL: nil)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self, weak view] in
+      if let view = view, self?.page === view { self?.finish(false) }
+    }
+  }
+
+  private func finish(_ success: Bool) {
+    page?.navigationDelegate = nil
+    page = nil
+    let result = callback
+    callback = nil
+    if success { result?(nil) }
+    else { result?(FlutterError(code: "pdf", message: nil, details: nil)) }
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    finish(false)
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    guard var presenter = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+      .flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController else {
+      finish(false)
+      return
+    }
+    while let next = presenter.presentedViewController { presenter = next }
+    let pages = ExpensePages()
+    pages.addPrintFormatter(webView.viewPrintFormatter(), startingAtPageAt: 0)
+    guard pages.numberOfPages > 0 else { finish(false); return }
+    let pdf = UIGraphicsPDFRenderer(bounds: pages.paperRect).pdfData { context in
+      pages.prepare(forDrawingPages: NSRange(location: 0, length: pages.numberOfPages))
+      for index in 0..<pages.numberOfPages {
+        context.beginPage()
+        pages.drawPage(at: index, in: pages.paperRect)
+      }
+    }
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("expense-\(UUID().uuidString).pdf")
+    do { try pdf.write(to: file, options: [.atomic, .completeFileProtection]) }
+    catch { finish(false); return }
+    let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+    share.popoverPresentationController?.sourceView = presenter.view
+    share.popoverPresentationController?.sourceRect = CGRect(x: presenter.view.bounds.midX, y: 50, width: 1, height: 1)
+    share.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: file) }
+    presenter.present(share, animated: true)
+    finish(true)
   }
 }

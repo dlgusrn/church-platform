@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 
 from app.models.church import Church
+from app.models.expense import Expense
 from app.models.enums import LiveBroadcastStatus, MembershipStatus
 from app.models.live_broadcast import LiveBroadcast
 from app.models.membership import ChurchMembership
@@ -37,6 +38,18 @@ def describe(kind, source, member, *, sending=False):
             return None
         title = "생방송 시작"
         body = "예배 생방송이 시작되었습니다." if source.status == LiveBroadcastStatus.LIVE else "현재 방송 중이 아닙니다."
+    elif kind == "expense" and member.church_id == source.church_id:
+        codes = get_permission_breakdown(member).effective_permissions
+        own = member.user_id == source.author_id
+        if source.status == "pending" and not own and "expense.approve" in codes:
+            title = "지출결의 승인 요청"
+        elif own and source.status in ("approved", "rejected") and codes.intersection(
+            {"expense.view", "expense.create", "expense.update", "expense.approve"}
+        ):
+            title = "지출결의 승인 완료" if source.status == "approved" else "지출결의 반려"
+        else:
+            return None
+        body = f"#{source.id} {source.title}"
     elif kind == "approval" and member.id == source.id:
         title, body = "가입 승인", "교회 가입이 승인되었습니다."
     else:
@@ -44,7 +57,7 @@ def describe(kind, source, member, *, sending=False):
     return dict(church_id=member.church_id, church=member.church.name, title=title, body=body)
 
 
-sources = {"notice": Notice, "live": LiveBroadcast, "approval": ChurchMembership}
+sources = {"expense": Expense, "notice": Notice, "live": LiveBroadcast, "approval": ChurchMembership}
 
 
 def recipients(session, kind, source_id, user_id=None, *, sending=False):
@@ -56,7 +69,7 @@ def recipients(session, kind, source_id, user_id=None, *, sending=False):
         query = query.where(ChurchMembership.user_id == user_id)
     if kind == "approval":
         query = query.where(ChurchMembership.id == source_id)
-    elif kind == "live":
+    elif kind in ("live", "expense"):
         query = query.where(Church.id == source.church_id)
     elif source.audience_scope != "all":
         query = query.where(Church.id.in_(source.audience["church_ids"]))
