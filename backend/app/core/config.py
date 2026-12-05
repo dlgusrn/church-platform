@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     synology_base_url: str | None = None
     synology_username: str | None = None
     synology_password: str | None = None
+    synology_audio_root: str = "/music"
     synology_video_root: str | None = None
     synology_allow_insecure_tls: bool = False
     local_playback_upstream_url: str | None = None

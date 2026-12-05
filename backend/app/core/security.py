@@ -10,7 +10,7 @@ from pwdlib import PasswordHash
 from app.core.config import get_settings
 from app.core.exceptions import AuthenticationError
 
-TokenType = Literal["access", "refresh", "video_playback"]
+TokenType = Literal["access", "refresh", "video_playback", "audio_playback"]
 _password_hash = PasswordHash.recommended()
 
 
@@ -38,6 +38,7 @@ def _create_token(
     secret_key: str | None = None,
     algorithm: str | None = None,
     now: datetime | None = None,
+    audio_scope: tuple[int, int, bool] | None = None,
 ) -> str:
     settings = None if secret_key is not None and algorithm is not None else get_settings()
     issued_at = now or datetime.now(UTC)
@@ -49,6 +50,8 @@ def _create_token(
         "exp": issued_at + expires_delta,
         "jti": str(uuid4()),
     }
+    if audio_scope is not None:
+        payload["audio_scope"] = list(audio_scope)
     return jwt.encode(
         payload,
         secret_key or settings.jwt_secret_key,  # type: ignore[union-attr]
@@ -128,3 +131,8 @@ def decode_token(
     if payload.get("type") != expected_type:
         raise AuthenticationError("Invalid token type")
     return payload
+
+def create_audio_playback_token(user_id: int, auth_version: int, church_id: int,
+                                item_id: int, manage: bool) -> str:
+    return _create_token(user_id, "audio_playback", timedelta(hours=3),
+                         auth_version=auth_version, audio_scope=(church_id, item_id, manage))

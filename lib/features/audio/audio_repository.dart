@@ -1,5 +1,8 @@
 import '../../core/network/api_client.dart';
 
+typedef AudioSource = ({Uri uri, Map<String, String> headers});
+typedef NasPage = ({List<Map<String, dynamic>> items, int? next});
+
 class AudioItem {
   const AudioItem(this.id, this.title, this.speaker, this.url, this.published);
   final int id;
@@ -40,6 +43,34 @@ class AudioRepository {
     } else {
       await client.patch('$path/${item.id}', body: item.body);
     }
+  }
+
+  Future<NasPage> browse(String church, String folder, int offset) async {
+    final query = Uri(queryParameters: {'folder': folder, 'offset': '$offset'})
+        .query;
+    final data = await client.get('${_path(church)}/nas?$query');
+    return (
+      items: List<Map<String, dynamic>>.from(data['items']),
+      next: data['next_offset'] as int?,
+    );
+  }
+
+  Future<void> register(String church, String path, int offset) async {
+    await client.post(
+      '${_path(church)}/nas',
+      body: {'path': path, 'offset': offset},
+    );
+  }
+
+  Future<AudioSource> source(String church, AudioItem item, bool manage) async {
+    if (item.url.isNotEmpty)
+      return (uri: Uri.parse(item.url), headers: <String, String>{});
+    final path = '${_path(church)}/${item.id}';
+    final data = await client.post('$path/playback-session?manage=$manage');
+    return (
+      uri: client.baseUri.resolve('$path/stream'),
+      headers: <String, String>{'X-Playback-Token': data['token'] as String},
+    );
   }
 
   Future<void> remove(String church, int id) async {

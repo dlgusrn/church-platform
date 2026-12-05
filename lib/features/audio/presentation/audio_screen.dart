@@ -1,3 +1,5 @@
+import 'nas_picker.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
@@ -24,6 +26,7 @@ class AudioScreen extends StatelessWidget {
       repo: repo,
       church: church,
       manage: manage,
+      canBrowse: state.currentUser?.isPlatformAdmin == true,
     );
   }
 }
@@ -34,10 +37,11 @@ class AudioLibrary extends StatefulWidget {
     required this.repo,
     required this.church,
     required this.manage,
+    this.canBrowse = false,
   });
   final AudioRepository repo;
   final String church;
-  final bool manage;
+  final bool manage, canBrowse;
   @override
   State<AudioLibrary> createState() => _LibraryState();
 }
@@ -76,6 +80,21 @@ class _LibraryState extends State<AudioLibrary> {
     appBar: AppBar(
       title: const Text('음성'),
       actions: [
+        if (widget.manage && widget.canBrowse)
+          TextButton.icon(
+            icon: const Icon(Icons.folder_open),
+            label: const Text('NAS 등록'),
+            onPressed: () async {
+              final changed = await Navigator.push<bool>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      NasPicker(repo: widget.repo, church: widget.church),
+                ),
+              );
+              if (changed == true) await refresh();
+            },
+          ),
         if (widget.manage)
           TextButton.icon(
             onPressed: () => edit(),
@@ -98,7 +117,14 @@ class _LibraryState extends State<AudioLibrary> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  AudioPlayer(key: ValueKey(playing!.id), url: playing!.url),
+                  AudioPlayer(
+                    key: ValueKey(playing!.id),
+                    source: () => widget.repo.source(
+                      widget.church,
+                      playing!,
+                      widget.manage,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -251,21 +277,27 @@ class _EditorState extends State<_Editor> {
                 decoration: const InputDecoration(labelText: '설교자 또는 진행자 (선택)'),
                 onSaved: (v) => speaker = v!.trim(),
               ),
-              TextFormField(
-                initialValue: url,
-                keyboardType: TextInputType.url,
-                autocorrect: false,
-                maxLength: 2048,
-                decoration: const InputDecoration(
-                  labelText: '음성 파일 주소',
-                  hintText: 'https://example.org/message.mp3',
-                  helperText: '로그인 없이 재생되는 HTTPS 링크를 입력해 주세요.',
+              if (widget.item?.url == '')
+                const ListTile(
+                  leading: Icon(Icons.folder_outlined),
+                  title: Text('NAS 음성 파일'),
+                )
+              else
+                TextFormField(
+                  initialValue: url,
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  maxLength: 2048,
+                  decoration: const InputDecoration(
+                    labelText: '음성 파일 주소',
+                    hintText: 'https://example.org/message.mp3',
+                    helperText: '로그인 없이 재생되는 HTTPS 링크를 입력해 주세요.',
+                  ),
+                  validator: (v) => validAudioLink(v!.trim())
+                      ? null
+                      : 'HTTPS 음성 파일 주소를 확인해 주세요.',
+                  onSaved: (v) => url = v!.trim(),
                 ),
-                validator: (v) => validAudioLink(v!.trim())
-                    ? null
-                    : 'HTTPS 음성 파일 주소를 확인해 주세요.',
-                onSaved: (v) => url = v!.trim(),
-              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('교회에 공개'),

@@ -162,7 +162,7 @@ class VideoPlaybackService:
 
     def _download_client(self) -> SynologyDownloadClient:
         settings = get_settings()
-        if not all((settings.synology_base_url, settings.synology_username, settings.synology_password, settings.synology_video_root)):
+        if not all((settings.synology_base_url, settings.synology_username, settings.synology_password)):
             raise PlaybackUpstreamError(503)
         return self.download_client_factory(
             settings.synology_base_url,

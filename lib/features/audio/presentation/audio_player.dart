@@ -1,3 +1,5 @@
+import '../audio_repository.dart';
+
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
@@ -7,8 +9,8 @@ String audioTime(Duration d) {
 }
 
 class AudioPlayer extends StatefulWidget {
-  const AudioPlayer({super.key, required this.url});
-  final String url;
+  const AudioPlayer({super.key, required this.source});
+  final Future<AudioSource> Function() source;
   @override
   State<AudioPlayer> createState() => _PlayerState();
 }
@@ -34,8 +36,11 @@ class _PlayerState extends State<AudioPlayer> {
     await old?.dispose();
     if (!mounted) return;
     try {
+      final source = await widget.source();
+      if (!mounted) return;
       final controller = VideoPlayerController.networkUrl(
-        Uri.parse(widget.url),
+        source.uri,
+        httpHeaders: source.headers,
       );
       player = controller;
       await controller.initialize().timeout(const Duration(seconds: 20));

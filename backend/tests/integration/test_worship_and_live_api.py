@@ -541,3 +541,87 @@ def test_church_audio(client, live_scenario, mysql_session):
     assert client.delete(target, headers=member).status_code == 403
     assert client.delete(target, headers=admin).status_code == 204
     assert client.get(path, headers=member).json() == []
+
+
+def test_nas_audio_access_and_stream(client, live_scenario, mysql_session, monkeypatch):
+    import httpx
+    from app.services import audio_nas as nas
+    from app.services.video_playback_service import VideoPlaybackService
+    from app.services.video_sources.synology.client import SynologyEntry
+
+    settings = nas.get_settings()
+    for key, value in dict(synology_base_url="https://example.org", synology_username="test",
+                           synology_password="test", synology_audio_root="/music",
+                           synology_video_root=None).items():
+        monkeypatch.setattr(settings, key, value)
+    filename = "주일 설교.MP3"
+    relative = "설교/" + filename
+
+    class Files:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def list_directory(self, path, *, offset, limit):
+            if path == "/music":
+                return [SynologyEntry("/music/설교", "설교", True),
+                        SynologyEntry("/music/a.jpg", "a.jpg", False),
+                        SynologyEntry("/other/a.mp3", "a.mp3", False)], 110
+            assert path == "/music/설교"
+            return [SynologyEntry(path + "/" + filename, filename, False)], 1
+
+    class Download:
+        async def connect(self):
+            pass
+
+        async def close(self):
+            pass
+
+        async def open_download(self, path, *, range_header, method):
+            assert path == "/music/" + relative and range_header == "bytes=0-1"
+            return httpx.Response(206, headers={"Content-Range": "bytes 0-1/20"},
+                                  content=b"ab")
+
+    monkeypatch.setattr(nas, "SynologyFileStationClient", Files)
+    monkeypatch.setattr(VideoPlaybackService, "_download_client", lambda self: Download())
+    s = live_scenario
+    path = f"/api/v1/churches/{s.church.id}/audio"
+    admin, member = s.headers(s.admin), s.headers(s.member)
+    assert client.get(path+"/nas", headers=admin).status_code == 403
+    s.admin.is_platform_admin = True
+    membership = mysql_session.scalar(select(ChurchMembership).filter_by(user_id=s.member.id))
+    membership.role_id = mysql_session.scalar(select(Role.id).filter_by(code="staff", church_id=None))
+    mysql_session.commit()
+    mysql_session.expire_all()
+    assert client.get(path+"/nas", headers=admin).json() == {
+        "items": [{"name": "설교", "path": "설교", "folder": True}], "next_offset": 3}
+    for invalid in ["../a.mp3", "/music/a.mp3", "a.txt", "설교/../a.mp3"]:
+        assert client.post(path+"/nas", headers=admin, json={"path":invalid}).status_code in (400,422)
+    selection = {"path":relative}
+    result = client.post(path+"/nas", headers=admin, json=selection)
+    assert result.status_code == 201, result.text
+    assert client.post(path+"/nas", headers=admin, json=selection).status_code == 409
+    item = result.json()
+    assert item["nas"] and not item["url"] and not item["published"]
+    target = path + "/" + str(item["id"])
+    ticket = target + "/playback-session"
+    assert client.post(ticket, headers=member).status_code == 404
+    edit = {"title":"말씀", "url":"", "published":True}
+    assert client.patch(target, headers=admin, json=edit).status_code == 200
+    assert relative not in client.get(path, headers=member).text
+    token = client.post(ticket, headers=member).json()["token"]
+    headers = {"X-Playback-Token":token, "Range":"bytes=0-1"}
+    stream = target+"/stream"
+    assert client.get(stream, headers=member).status_code == 401
+    assert client.get(path+"/999999/stream", headers=headers).status_code == 401
+    assert client.head(stream, headers=headers).status_code == 206
+    response = client.get(stream, headers=headers)
+    assert response.status_code == 206 and response.content == b"ab"
+    assert response.headers["content-type"] == "audio/mpeg"
+    assert client.patch(target, headers=admin, json=dict(edit,published=False)).status_code == 200
+    assert client.get(stream, headers=headers).status_code == 404
