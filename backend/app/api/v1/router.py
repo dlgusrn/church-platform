@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     auth,
+    audio,
     churches,
     health,
     live_broadcasts,
@@ -57,3 +58,4 @@ router.include_router(
     tags=["video-collections"],
 )
 router.include_router(notifications.router, prefix="/notifications", tags=["notifications"])
+router.include_router(audio.router, prefix="/churches/{church_id}/audio", tags=["audio"])

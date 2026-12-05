@@ -5,6 +5,7 @@ enum AppPermission {
   mediaVideoView('media.video.view', '영상 조회'),
   mediaVideoDownload('media.video.download', '영상 다운로드'),
   mediaVideoManage('media.video.manage', '영상 관리'),
+  mediaAudioManage('media.audio.manage', '음성 관리'),
   mediaAudioView('media.audio.view', '음성 조회'),
   mediaAudioDownload('media.audio.download', '음성 다운로드'),
   noticeView('notice.view', '공지 조회'),

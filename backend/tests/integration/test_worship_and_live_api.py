@@ -505,3 +505,39 @@ def test_live_push_only_on_start_and_skip_ended(client, live_scenario, mysql_ses
     from app.models.notification import Delivery
     latest = client.get(inbox, headers=member).json()["items"][0]
     assert mysql_session.scalar(select(Delivery).where(Delivery.notification_id == latest["id"])) is None
+
+
+def test_church_audio(client, live_scenario, mysql_session):
+    from app.models.audio import Audio
+
+    s = live_scenario
+    path = f"/api/v1/churches/{s.church.id}/audio"
+    admin, member = s.headers(s.admin), s.headers(s.member)
+    body = {"title": " 설교 ", "url": "https://example.org/message.mp3"}
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=member).status_code == 403
+    assert client.post(path, headers=member, json=body).status_code == 403
+    for url in ["file:///tmp/a", "http://example.org/a", "https://user:pw@example.org/a", "bad"]:
+        assert client.post(path, headers=admin, json=dict(body, url=url)).status_code == 422
+    res = client.post(path, headers=admin, json=body)
+    assert res.status_code == 201
+    item = res.json()
+    assert item["title"] == "설교" and not item["published"]
+    target = f"{path}/{item['id']}"
+    foreign = Audio(church_id=s.other_church.id, title="다른 교회", speaker="",
+                    published=True, url=body["url"])
+    mysql_session.add(foreign)
+    membership = mysql_session.scalar(select(ChurchMembership).filter_by(user_id=s.member.id))
+    membership.role_id = mysql_session.scalar(select(Role.id).filter_by(code="staff", church_id=None))
+    mysql_session.commit()
+    mysql_session.expire_all()
+    assert client.get(path, headers=member).json() == []
+    assert client.get(path+"?manage=true", headers=member).status_code == 403
+    assert client.get(path+"?manage=true", headers=admin).json() == [item]
+    assert client.delete(f"{path}/{foreign.id}", headers=admin).status_code == 404
+    assert client.patch(target, headers=member, json=body).status_code == 403
+    assert client.patch(target, headers=admin, json=dict(body, published=True)).status_code == 200
+    assert [a["id"] for a in client.get(path, headers=member).json()] == [item["id"]]
+    assert client.delete(target, headers=member).status_code == 403
+    assert client.delete(target, headers=admin).status_code == 204
+    assert client.get(path, headers=member).json() == []

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/theme/app_tokens.dart';
 import '../core/navigation/app_destination.dart';
-import '../features/audio/presentation/audio_placeholder_screen.dart';
+import '../features/audio/presentation/audio_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/more/presentation/more_screen.dart';
 import '../features/video/presentation/video_screen.dart';
@@ -34,7 +34,7 @@ class _MainShellState extends State<MainShell> {
         body: switch (_selected) {
           AppDestinationKey.home => const HomeScreen(),
           AppDestinationKey.video => const VideoScreen(),
-          AppDestinationKey.audio => const AudioPlaceholderScreen(),
+          AppDestinationKey.audio => const AudioScreen(),
           AppDestinationKey.work => const WorkScreen(),
           AppDestinationKey.more => const MoreScreen(),
         },

@@ -1,3 +1,4 @@
+import 'features/audio/audio_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 
@@ -66,6 +67,7 @@ Future<void> main() async {
       homeRepository: ApiHomeRepository(client),
       liveAccessService: ApiLiveAccessService(client),
       noticeRepository: ApiNoticeRepository(client),
+      audioRepository: AudioRepository(client),
       videoRepository: ApiVideoRepository(client),
       popupNoticeRepository: ApiPopupNoticeRepository(client),
     );
