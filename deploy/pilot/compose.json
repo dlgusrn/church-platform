@@ -1,0 +1,34 @@
+{
+  "name": "church-pilot",
+  "services": {
+    "db": {
+      "image": "mysql:8.4",
+      "restart": "unless-stopped",
+      "environment": {
+        "MYSQL_DATABASE": "church_pilot",
+        "MYSQL_USER": "church_pilot",
+        "MYSQL_PASSWORD": "${DB_PASSWORD:?missing}",
+        "MYSQL_ROOT_PASSWORD": "${DB_ROOT_PASSWORD:?missing}"
+      },
+      "volumes": ["mysql:/var/lib/mysql"],
+      "healthcheck": {
+        "test": ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -u$$MYSQL_USER $$MYSQL_DATABASE -e 'SELECT 1'"],
+        "interval": "5s", "timeout": "4s", "retries": 30
+      }
+    },
+    "api": {
+      "build": ".",
+      "restart": "unless-stopped",
+      "depends_on": {"db": {"condition": "service_healthy"}},
+      "ports": ["127.0.0.1:18080:8000"],
+      "volumes": ["media:/media/church"],
+      "environment": {
+        "APP_ENV": "production",
+        "DATABASE_URL": "mysql+pymysql://church_pilot:${DB_PASSWORD:?missing}@db/church_pilot?charset=utf8mb4",
+        "JWT_SECRET_KEY": "${JWT_SECRET_KEY:?missing}",
+        "POPUP_MEDIA_ROOT": "/media/church"
+      }
+    }
+  },
+  "volumes": {"mysql": {}, "media": {}}
+}
