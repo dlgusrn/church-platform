@@ -1,5 +1,7 @@
 # app.hyungulab.com 시연 서버
 
+현재 테스트 서버는 Docker가 없고 18080을 이미 사용합니다. [systemd 설치 안내](native/README.md)를 따라 `pack.py --native`로 준비하세요. 아래는 Docker 대안입니다.
+
 기존 Apache가 80, 443을 처리하고 API는 서버 내부 127.0.0.1:18080에서만 수신합니다.
 MySQL 8.4는 전용 컨테이너와 church_pilot 스키마를 사용하며 호스트 포트를 열지 않습니다.
 기존 사이트, 개발 DB, NAS 설정, 푸시 키는 복사하지 않습니다. 시연용 가상 데이터만 사용하세요.

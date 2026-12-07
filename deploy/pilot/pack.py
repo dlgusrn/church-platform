@@ -1,10 +1,15 @@
 """Build a clean deployment archive from the working tree, including new source files."""
+from io import BytesIO
+import argparse
 import tarfile
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
 backend = here.parents[1] / "backend"
-output = backend.parent / "build" / "church-pilot.tar.gz"
+parser = argparse.ArgumentParser()
+parser.add_argument("--native", action="store_true", help="Apache + systemd + existing MySQL")
+native = parser.parse_args().native
+output = backend.parent / "build" / ("church-native.tar.gz" if native else "church-pilot.tar.gz")
 output.parent.mkdir(exist_ok=True)
 files = [backend / name for name in ("requirements.txt", "alembic.ini", "alembic/script.py.mako")]
 for folder in ("app", "alembic"):
@@ -15,7 +20,18 @@ with tarfile.open(output, "w:gz") as archive:
         if not path.is_file() or path.resolve() != path:
             raise ValueError(path)
         archive.add(path, path.relative_to(backend))
-    for name in ("Dockerfile", ".dockerignore", "compose.json", "initialize.py", "start.sh",
-                 "app.hyungulab.com.conf", "README.md"):
-        archive.add(here / name, name)
+    archive.add(here / "initialize.py", "initialize.py")
+    if native:
+        for name in ("church-pilot.service", "install.sh", "check.sh", "README.md"):
+            archive.add(here / "native" / name, name)
+    else:
+        for name in ("Dockerfile", ".dockerignore", "compose.json", "start.sh", "README.md"):
+            archive.add(here / name, name)
+    config = "app.hyungulab.com.conf"
+    data = (here / config).read_bytes()
+    if native:
+        data = data.replace(b":18080/", b":18081/")
+    entry = tarfile.TarInfo(config)
+    entry.size = len(data)
+    archive.addfile(entry, BytesIO(data))
 print(output)
