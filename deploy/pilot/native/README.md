@@ -21,20 +21,20 @@ scp build/church-native.tar.gz root@SSH주소:/root/
 ```sh
 install -d -m 755 /opt/church-pilot
 cd /opt/church-pilot
-tar xzf /root/church-native.tar.gz
+tar --no-same-owner -xzf /root/church-native.tar.gz
 sh check.sh
 ```
 
 MySQL 8 서버 버전과 소켓, 중복 수 0 두 개, 18081 미사용을 확인합니다.
 mysql 접속이 거부되면 관리자 로그인 설정을 먼저 준비하세요. 비밀번호는 공유하지 마세요.
 Python 3.12와 venv가 있으면 바로 설치합니다. 없다면 시스템 Python을 유지하고 별도 런타임을 사용합니다.
-uv가 없다면 https://docs.astral.sh/uv/getting-started/installation/ 에서 설치 방법을 확인하세요.
-uv 사용 시 다음을 같은 셸에서 실행합니다.
+uv가 없으면 아래 공식 설치 스크립트를 확인 후 실행합니다. install.sh가 uv를 이용해 /opt/church-python 아래에 Python 3.12를 준비합니다.
+API는 단일 프로세스이며 메모리 고갈 시 기존 서비스 보호를 위해 종료 우선순위를 높였습니다.
 
 ```sh
-export UV_PYTHON_INSTALL_DIR=/opt/church-python
-uv python install 3.12
-export PYTHON="$(uv python find --managed-python 3.12)"
+curl -fsSL https://astral.sh/uv/install.sh -o /root/church-uv-install.sh
+less /root/church-uv-install.sh
+UV_UNMANAGED_INSTALL=/opt/church-tools sh /root/church-uv-install.sh
 ```
 
 ## 최초 설치

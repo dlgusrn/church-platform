@@ -22,11 +22,20 @@ if ! id church-pilot >/dev/null 2>&1; then
 fi
 install -d -m 700 -o church-pilot -g church-pilot /var/lib/church-pilot
 if [[ ! -x venv/bin/python ]]; then
+    if [[ -z ${PYTHON:-} ]] && ! command -v python3.12 >/dev/null; then
+        uv_bin=/opt/church-tools/uv
+        [[ -x $uv_bin ]] || uv_bin=$(command -v uv) || die '먼저 uv 또는 Python 3.12를 설치하세요.'
+        export UV_PYTHON_INSTALL_DIR=/opt/church-python
+        "$uv_bin" python install 3.12
+        PYTHON=$("$uv_bin" python find --managed-python 3.12)
+    fi
     "${PYTHON:-python3.12}" -m venv venv
 fi
 runuser -u church-pilot -- venv/bin/python -c 'import sys; assert sys.version_info >= (3,12)'
 venv/bin/python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt
 venv/bin/python -m pip check
+runuser -u church-pilot -- env APP_ENV=production DATABASE_URL=sqlite:// JWT_SECRET_KEY=import-check-only \
+    venv/bin/python -B -c 'from app.main import app'
 if [[ $mode == first ]]; then
     pass="Aa9!$(openssl rand -hex 24)"
     jwt=$(openssl rand -hex 48)
