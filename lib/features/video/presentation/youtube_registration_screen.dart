@@ -44,6 +44,7 @@ class _YouTubeRegistrationScreenState extends State<YouTubeRegistrationScreen> {
           'collection_id': collectionId,
         },
       );
+      state.refreshVideos();
       if (mounted) Navigator.pop(context, true);
     } catch (_) {
       if (mounted)

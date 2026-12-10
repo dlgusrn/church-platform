@@ -1,6 +1,7 @@
 from datetime import date, datetime
-from typing import Self
-from urllib.parse import urlparse
+from typing import Annotated, Self
+import re
+from urllib.parse import parse_qs, urlparse
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -14,16 +15,45 @@ def validate_youtube_url(value: str) -> str:
     parsed = urlparse(normalized)
     if parsed.scheme not in {"http", "https"} or parsed.hostname not in YOUTUBE_HOSTS:
         raise ValueError("youtube_url must be a valid YouTube URL")
-    if parsed.hostname == "youtu.be" and not parsed.path.strip("/"):
-        raise ValueError("youtube_url must include a video identifier")
-    if parsed.hostname != "youtu.be" and parsed.path != "/watch":
-        raise ValueError("youtube_url must use a YouTube watch URL")
-    if parsed.hostname != "youtu.be" and "v=" not in parsed.query:
+    if parsed.hostname == "youtu.be":
+        video_id = parsed.path.strip("/")
+    elif parsed.path == "/watch":
+        video_id = parse_qs(parsed.query).get("v", [""])[0]
+    elif parsed.path.startswith("/live/"):
+        video_id = parsed.path.removeprefix("/live/").rstrip("/")
+    else:
+        raise ValueError("youtube_url must use a YouTube watch or live URL")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", video_id):
         raise ValueError("youtube_url must include a video identifier")
     return normalized
 
 
-class _LiveWorshipTypeFields(BaseModel):
+EntryPassword = Annotated[str, Field(pattern=r"^[0-9]{6}$", min_length=6, max_length=6)]
+
+
+class LiveEntryRequest(BaseModel):
+    password: EntryPassword = Field(repr=False)
+
+
+class PresenceRequest(BaseModel):
+    stream_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    proof: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+class LiveEntryResponse(BaseModel):
+    proof: str | None = None
+    youtube_url: str
+
+
+class LivePasswordUpdate(BaseModel, extra="forbid"):
+    password: EntryPassword | None = Field(repr=False)
+
+
+class LivePasswordStatus(BaseModel):
+    has_entry_password: bool
+
+
+class _LiveWorshipTypeFields(BaseModel, extra="forbid"):
     worship_type: LiveWorshipType | None = None
     custom_worship_name: str | None = Field(default=None, max_length=100)
 
@@ -94,6 +124,9 @@ class LiveBroadcastUpdateRequest(_LiveWorshipTypeFields):
 
 
 class LiveBroadcastResponse(BaseModel):
+    viewer_approved: bool | None = None
+    stream_revision: str
+    has_entry_password: bool
     id: int
     church_id: int
     broadcast_date: date

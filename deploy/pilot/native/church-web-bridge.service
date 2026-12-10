@@ -1,0 +1,21 @@
+[Unit]
+Description=Existing church web broadcast and app visits
+After=network-online.target church-pilot.service
+
+[Service]
+User=church-pilot
+Group=church-pilot
+WorkingDirectory=/opt/church-pilot
+EnvironmentFile=/etc/church-pilot.env
+EnvironmentFile=/etc/church-web-bridge.env
+ExecStart=/opt/church-pilot/venv/bin/python -B -m app.scripts.web_bridge
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

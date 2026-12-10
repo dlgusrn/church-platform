@@ -1,0 +1,24 @@
+[Unit]
+Description=Church pilot API
+After=network.target mysql.service
+
+[Service]
+User=church-pilot
+Group=church-pilot
+WorkingDirectory=/opt/church-pilot
+EnvironmentFile=/etc/church-pilot.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/church-pilot/venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 18081 --workers 1 --no-access-log
+# Prefer stopping the pilot over existing services under severe memory pressure.
+OOMScoreAdjust=300
+Restart=on-failure
+RestartSec=5
+StateDirectory=church-pilot
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -95,11 +95,12 @@ def video_scenario(mysql_session: Session) -> VideoScenario:
     ]
     mysql_session.add_all(memberships)
     mysql_session.flush()
-    mysql_session.add(MembershipPermissionOverride(
-        membership_id=memberships[-1].id,
-        permission_id=permissions["vod.view"].id,
-        effect=PermissionEffect.DENY,
-    ))
+    for code in ("vod.view", "media.video.view"):
+        mysql_session.add(MembershipPermissionOverride(
+            membership_id=memberships[-1].id,
+            permission_id=permissions[code].id,
+            effect=PermissionEffect.DENY,
+        ))
     mysql_session.commit()
     return VideoScenario(church, other_church, *users)
 
@@ -370,8 +371,11 @@ def test_synology_preview_review_filters_and_soft_duplicates(
     assert all(item["needs_review"] for item in review_page)
     assert "possible_duplicate" in review_page[0]["review_reasons"]
     missing_result = service.import_candidates(scenario.church.id, token, [missing_date.source_ref])
-    assert missing_result["needs_review_count"] == 1
-    assert missing_result["imported_count"] == 0
+    assert missing_result["needs_review_count"] == 0
+    assert missing_result["imported_count"] == 1
+    video = mysql_session.get(Video, missing_result["items"][0]["video_id"])
+    assert video.recorded_at is None and not video.is_published
+    service.videos.archive_for_church(scenario.church.id)
 
 
 def test_synology_bulk_import_is_partial_failure_safe_and_snapshot_errors_are_explicit(
@@ -496,6 +500,13 @@ def test_video_sources_sort_filters_archive_and_validation(client: TestClient, v
     assert listed.status_code == 200
     assert [item["id"] for item in listed.json()] == [second_same["id"], first_same["id"], old["id"]]
     assert unpublished["id"] not in [item["id"] for item in listed.json()]
+    headers = scenario.headers(scenario.vod_user)
+    for offset in range(4):
+        page = client.get(videos_url(scenario), headers=headers, params={"offset": offset, "limit": 1})
+        assert page.status_code == 200
+        assert [row["id"] for row in page.json()] == [row["id"] for row in listed.json()[offset:offset + 1]]
+    for params in ({"limit": 0}, {"limit": 201}, {"offset": -1}):
+        assert client.get(videos_url(scenario), headers=headers, params=params).status_code == 422
     assert [item["id"] for item in client.get(f"{videos_url(scenario)}?year=2026&month=2", headers=scenario.headers(scenario.vod_user)).json()] == [second_same["id"], first_same["id"]]
     assert [item["id"] for item in client.get(f"{videos_url(scenario)}?category_id={category['id']}", headers=scenario.headers(scenario.vod_user)).json()] == [second_same["id"], old["id"]]
     assert [item["id"] for item in client.get(f"{videos_url(scenario)}?collection_id={collection['id']}", headers=scenario.headers(scenario.vod_user)).json()] == [second_same["id"], first_same["id"]]

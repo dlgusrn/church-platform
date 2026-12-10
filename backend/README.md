@@ -74,6 +74,29 @@ set +a
 ignore합니다. 현재 실행 환경 정책 때문에 `.env.example` 대신 `environment.example`을
 사용합니다.
 
+### 개발용 Synology 연결
+
+`environment.example`의 NAS 주소와 영상 경로는 예시입니다. 처음 설정할 때만
+`cp -n environment.example .env.local`로 로컬 파일을 준비하고 접근 권한을
+`chmod 600 .env.local`로 제한합니다. 이 파일은 Git에서 제외됩니다.
+
+- `SYNOLOGY_BASE_URL`은 DSM 주소와 포트입니다. 예를 들어 `https://nas.example.org:5001` 형식입니다.
+- `SYNOLOGY_USERNAME`, `SYNOLOGY_PASSWORD`에는 영상 폴더를 읽을 수 있는 NAS 계정을 설정합니다.
+- `SYNOLOGY_VIDEO_ROOT`에는 File Station의 공유 폴더 기준 경로를 지정합니다. 예를 들어 `/video/예배`입니다.
+
+값은 셸 문법에 맞게 따옴표로 감쌉니다. 설정을 바꾸면 기존 서버를 종료한 후
+backend 디렉터리에서 다시 실행합니다.
+
+```bash
+set -a
+source .env.local
+set +a
+.venv/bin/python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+앱의 NAS 영상 가져오기 화면에서 연결 확인을 누르면 설정, File Station 접속, 로그인,
+영상 폴더 조회 중 어느 단계까지 성공했는지 표시합니다.
+
 ### Local playback fixture (development only)
 
 Stage 9-5의 synthetic fixture는 `backend/tests/fixtures/sample.mp4`이며 Git에 추가하지
@@ -146,7 +169,7 @@ python -m app.scripts.seed_permissions
 ```
 
 - Permission: 31개 (`live.manage` 포함)
-- `member`: `live.access`, `vod.view`
+- `member`: `live.access`, `vod.view`, `notice.view`
 - `staff`: 앱의 직원 기본 Permission 11개
 - `admin`: 전체 Permission
 
@@ -289,18 +312,27 @@ Override 변경이 기존 Access Token에도 즉시 반영됩니다.
 
 - `GET/POST /api/v1/churches/{church_id}/worship-schedules`
 - `PATCH /api/v1/churches/{church_id}/worship-schedules/{schedule_id}`
+- `GET/PATCH /api/v1/churches/{church_id}/live-broadcasts/password`
 - `GET /api/v1/churches/{church_id}/live-broadcasts/current`
+- `POST /api/v1/churches/{church_id}/live-broadcasts/{broadcast_id}/enter`
 - `GET/POST /api/v1/churches/{church_id}/live-broadcasts`
 - `PATCH /api/v1/churches/{church_id}/live-broadcasts/{broadcast_id}`
 
 예배 일정은 `schedule.view`/`schedule.manage`, LIVE 관리는 `live.manage`를 사용합니다.
-`live.access`는 기존 시청 비밀번호 우회 권한이며 관리 권한으로 사용하지 않습니다.
+기존 `live.access` 코드는 호환을 위해 남아 있지만 시청 여부는 해당 교회의 가입 승인 상태로 결정합니다.
 
 예배시간 안내(`worship_schedules`)는 요일명을 포함한 독립 안내 정보이며, LIVE는
 연결 일정이 아닌 자체 `worship_type`(낮예배/밤예배/11시기도/특별성회/사용자 지정)으로
 제목을 구성합니다.
 
-current LIVE는 `status=live`인 방송 중 방송 날짜와 id가 가장 최근인 하나만 반환합니다.
+관리자는 교회별 password 경로에 PATCH로 `{"password":"012345"}`를 보내 설정하거나 변경합니다.
+`{"password":null}`은 해제입니다. GET과 PATCH는 설정 여부인 `has_entry_password`만 반환합니다.
+개별 방송 생성·수정에서 `entry_password`를 보내면 422를 반환합니다.
+current 응답은 승인 여부를 `viewer_approved`로 표시합니다. 승인 회원에게만 재생 주소를 제공합니다.
+승인 대기 회원은 공통 비밀번호가 설정된 경우 방송 중에 enter로 `{"password":"012345"}`를 보내고
+확인에 성공하면 재생 주소를 받습니다. 배포 순서는 [개발 진행표](../STABILITY.md)를 참고하세요.
+
+교회별로 예정 방송은 여러 건 등록할 수 있습니다. 방송 중인 예배가 있으면 다른 방송의 시작 요청은 HTTP 409로 거절합니다. 기존 방송을 종료한 뒤 다음 방송을 시작하세요.
 `scheduled`와 `ended`는 반환하지 않습니다.
 
 대상이 없으면 `200`과 JSON `null`을 반환합니다. 표시 제목은 `title_override`가 우선이며,

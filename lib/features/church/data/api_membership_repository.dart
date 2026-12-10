@@ -33,6 +33,23 @@ class ApiMembershipRepository implements MembershipRepository {
   }
 
   @override
+  Future<List<ChurchMembership>> getApprovedMemberships({
+    required String churchId,
+    required String query,
+    required int offset,
+    required int limit,
+  }) async {
+    final path = Uri(
+      path: '/api/v1/churches/$churchId/memberships/approved',
+      queryParameters: {'q': query, 'offset': '$offset', 'limit': '$limit'},
+    );
+    final items = await client.get(path.toString()) as List;
+    return items
+        .map((item) => ApiModelMapper.membership(item, userId: ''))
+        .toList();
+  }
+
+  @override
   Future<MembershipPermissionBreakdown> getPermissions(
     String membershipId,
   ) async {
@@ -58,6 +75,16 @@ class ApiMembershipRepository implements MembershipRepository {
       body: _permissionBody(role, addedPermissions, excludedPermissions),
     ),
   );
+
+  @override
+  Future<void> remove({
+    required String churchId,
+    required String membershipId,
+  }) async {
+    await client.post(
+      '/api/v1/churches/$churchId/memberships/$membershipId/remove',
+    );
+  }
 
   @override
   Future<ChurchMembership> reject({

@@ -3,6 +3,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../shared/models/notice_audience.dart';
+import '../../../shared/widgets/notice_audience_field.dart';
+import '../../../shared/widgets/notice_period.dart';
 import '../../../app/app_scope.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../data/popup_notice_repository.dart';
@@ -101,10 +104,13 @@ class _PopupNoticeAdminScreenState extends State<PopupNoticeAdminScreen> {
           separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
           itemBuilder: (context, index) {
             final item = items[index];
+            final canEdit = item.audience == null ||
+                item.audience!.isLocal(item.churchId) ||
+                AppScope.of(context).currentUser?.isPlatformAdmin == true;
             return Card(
               child: InkWell(
                 borderRadius: AppRadii.card,
-                onTap: () => _open(item),
+                onTap: canEdit ? () => _open(item) : null,
                 child: Padding(
                   padding: const EdgeInsets.all(AppSpacing.lg),
                   child: Row(
@@ -129,6 +135,7 @@ class _PopupNoticeAdminScreenState extends State<PopupNoticeAdminScreen> {
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                             const SizedBox(height: AppSpacing.sm),
+                            if (item.audience != null) Text(item.audience!.label(item.churchId)),
                             Text(
                               _period(item.startsAt, item.endsAt),
                               style: Theme.of(context).textTheme.bodySmall
@@ -143,7 +150,7 @@ class _PopupNoticeAdminScreenState extends State<PopupNoticeAdminScreen> {
                                   label: '팝업공지 활성화',
                                   child: Switch(
                                     value: item.isActive,
-                                    onChanged: _toggling.contains(item.id)
+                                    onChanged: !canEdit || _toggling.contains(item.id)
                                         ? null
                                         : (v) => _setActive(item, v),
                                   ),
@@ -178,6 +185,7 @@ class _PopupNoticeEditorScreenState extends State<PopupNoticeEditorScreen> {
   late final TextEditingController _title;
   late final TextEditingController _content;
   late DateTime _start, _end;
+  late NoticeAudience? _audience = _item?.audience;
   late bool _active;
   Uint8List? _image;
   String? _imageName;
@@ -258,27 +266,9 @@ class _PopupNoticeEditorScreenState extends State<PopupNoticeEditorScreen> {
   }
 
   Future<void> _date(bool start) async {
-    final initial = start ? _start : _end;
-    final date = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-    );
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(initial),
-    );
-    if (time == null || !mounted) return;
+    final value = await pickNoticeTime(context, start ? _start : _end);
+    if (!mounted || value == null) return;
     setState(() {
-      final value = DateTime(
-        date.year,
-        date.month,
-        date.day,
-        time.hour,
-        time.minute,
-      );
       if (start)
         _start = value;
       else
@@ -307,6 +297,7 @@ class _PopupNoticeEditorScreenState extends State<PopupNoticeEditorScreen> {
         PopupNoticeDraft(
           title: _title.text.trim(),
           content: _content.text.trim(),
+          audience: _audience,
           startsAt: _start,
           endsAt: _end,
           isActive: _active,
@@ -405,12 +396,20 @@ class _PopupNoticeEditorScreenState extends State<PopupNoticeEditorScreen> {
                     enabled: !busy,
                     minLines: 5,
                     maxLines: null,
-                    decoration: const InputDecoration(labelText: '내용'),
+                    textAlignVertical: TextAlignVertical.top,
+                    decoration: const InputDecoration(
+                      labelText: '내용',
+                      alignLabelWithHint: true,
+                    ),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: AppSpacing.sectionGap),
+            NoticeAudienceEditor(
+              value: _audience,
+              onChanged: busy ? null : (value) => setState(() => _audience = value),
+            ),
             _Section(title: '이미지', child: _imageSection(busy)),
             const SizedBox(height: AppSpacing.sectionGap),
             _Section(
@@ -533,7 +532,7 @@ class _DateRow extends StatelessWidget {
   Widget build(BuildContext context) => ListTile(
     contentPadding: EdgeInsets.zero,
     title: Text(label),
-    subtitle: Text(_dateTime(value)),
+    subtitle: Text(noticeDateTime(value)),
     trailing: const Icon(Icons.calendar_today_outlined),
     enabled: enabled,
     onTap: enabled ? onTap : null,
@@ -617,11 +616,7 @@ class _RemoteImageState extends State<_RemoteImage> {
 
 String _friendlyError(PopupNoticeDataException error) =>
     error.code == 'popup_notice_period_overlap'
-    ? '같은 시간에 노출되는 다른 팝업공지가 있습니다.\n노출 기간을 확인해주세요.'
+    ? '선택한 교회에 같은 시간에 노출되는 팝업공지가 있습니다.\n노출 기간을 확인해주세요.'
     : '요청을 처리하지 못했습니다. 다시 시도해주세요.';
 String _period(DateTime start, DateTime end) =>
-    '${_dateTime(start.toLocal())} ~ ${_dateTime(end.toLocal())}';
-String _dateTime(DateTime value) {
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${value.year}.${two(value.month)}.${two(value.day)} ${two(value.hour)}:${two(value.minute)}';
-}
+    '${noticeDateTime(start.toLocal())} ~ ${noticeDateTime(end.toLocal())}';

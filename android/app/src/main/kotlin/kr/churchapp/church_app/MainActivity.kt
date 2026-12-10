@@ -13,12 +13,61 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        PushBridge.permission(this, requestCode)
+    }
     private val channelName = "church_app/secure_storage"
     private val keyAlias = "church_app_tokens"
     private val preferencesName = "encrypted_tokens"
 
+    private var playback: PlaybackBridge? = null
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        playback?.close()
+        playback = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        PushBridge.attach(this, flutterEngine)
+        val bridge = PlaybackBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        playback = bridge
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "church_app/video_controls", VideoControlsFactory(bridge) { onBackPressed() }
+        )
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "church_app/expense_print")
+            .setMethodCallHandler { call, result ->
+                val html = call.arguments as? String
+                if (call.method != "print" || html == null) {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val page = android.webkit.WebView(this)
+                page.settings.allowFileAccess = false
+                page.settings.allowContentAccess = false
+                page.settings.blockNetworkLoads = true
+                page.webViewClient = object : android.webkit.WebViewClient() {
+                    private var handled = false
+                    override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                        if (handled) return
+                        handled = true
+                        try {
+                            val manager = getSystemService(PRINT_SERVICE) as android.print.PrintManager
+                            val title = "지출결의서"
+                            val attributes = android.print.PrintAttributes.Builder()
+                                .setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build()
+                            manager.print(title, view.createPrintDocumentAdapter(title), attributes)
+                            result.success(null)
+                        } catch (error: Exception) {
+                            view.destroy()
+                            result.error("print", "출력 실패", null)
+                        }
+                    }
+                }
+                page.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 try {

@@ -3,11 +3,13 @@ from enum import StrEnum
 
 class PermissionCode(StrEnum):
     LIVE_ACCESS = "live.access"
+    LIVE_MONITOR = "live.monitor"
     LIVE_MANAGE = "live.manage"
     VOD_VIEW = "vod.view"
     MEDIA_VIDEO_VIEW = "media.video.view"
     MEDIA_VIDEO_DOWNLOAD = "media.video.download"
     MEDIA_VIDEO_MANAGE = "media.video.manage"
+    MEDIA_AUDIO_MANAGE = "media.audio.manage"
     MEDIA_AUDIO_VIEW = "media.audio.view"
     MEDIA_AUDIO_DOWNLOAD = "media.audio.download"
     NOTICE_VIEW = "notice.view"

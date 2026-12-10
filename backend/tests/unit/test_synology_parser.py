@@ -30,7 +30,7 @@ def test_invalid_or_unknown_date_is_not_guessed() -> None:
 
 def test_title_normalization_is_conservative() -> None:
     item = infer_candidate("x/20260104-message-final-1080p.mp4")
-    assert item.inferred_title == "message"
+    assert item.inferred_title == "20260104-message-final-1080p"
     assert "ambiguous_title" not in item.review_reasons
 
 
@@ -48,3 +48,25 @@ def test_ignore_and_confinement(path: str) -> None:
             infer_candidate(path)
     else:
         assert not is_video_path(path)
+
+
+@pytest.mark.parametrize(("path", "expected"), [
+    ("2.행사/20주년행사(2011년)/20주년행사(2011년11월25일).mp4", "2011-11-25"),
+    ("행사(2024년 2월 9일).mp4", "2024-02-09"),
+    ("행사(2023년2월29일).mp4", None),
+    ("2.행사/22주년행사(2014년)/합창.mp4", None),
+])
+def test_event_dates(path, expected):
+    recorded = infer_candidate(path).inferred_recorded_at
+    assert (recorded.date().isoformat() if recorded else None) == expected
+
+
+@pytest.mark.parametrize("stem", ["261201기도w", "261201낮w_김영식", "261201밤w", "20261201-설교"])
+def test_sermon_date_stays_in_title(stem):
+    from app.services.video_sources.synology.parser import dated_title
+
+    item = infer_candidate(f"1.설교보기/2026년/12/{stem}.mp4")
+    assert item.inferred_title == stem
+    assert item.inferred_recorded_at.date().isoformat() == "2026-12-01"
+    assert dated_title(stem, normalize_title(stem)[0]) == stem
+    assert dated_title(stem, "직접 수정한 제목") == "직접 수정한 제목"

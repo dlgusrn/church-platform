@@ -28,22 +28,23 @@ class PopupNoticeRepository:
     def current(self, church_id: int, now: datetime) -> PopupNotice | None:
         return self.session.scalar(
             select(PopupNotice).where(
-                PopupNotice.church_id == church_id,
+                PopupNotice.visible_in([church_id]),
                 PopupNotice.is_active.is_(True),
                 PopupNotice.starts_at <= now,
                 PopupNotice.ends_at > now,
             ).order_by(PopupNotice.starts_at.desc(), PopupNotice.id.desc()).limit(1)
         )
 
-    def overlapping_active(self, church_id: int, starts_at: datetime, ends_at: datetime, *, exclude_id: int | None = None) -> PopupNotice | None:
+    def overlapping_active(self, notice: PopupNotice) -> PopupNotice | None:
         statement = select(PopupNotice).where(
-            PopupNotice.church_id == church_id,
             PopupNotice.is_active.is_(True),
-            PopupNotice.starts_at < ends_at,
-            PopupNotice.ends_at > starts_at,
+            PopupNotice.starts_at < notice.ends_at,
+            PopupNotice.ends_at > notice.starts_at,
         )
-        if exclude_id is not None:
-            statement = statement.where(PopupNotice.id != exclude_id)
+        if notice.audience_scope != "all":
+            statement = statement.where(PopupNotice.visible_in(notice.audience["church_ids"]))
+        if notice.id is not None:
+            statement = statement.where(PopupNotice.id != notice.id)
         return self.session.scalar(statement.with_for_update())
 
     def add(self, notice: PopupNotice) -> PopupNotice:

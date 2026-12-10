@@ -54,3 +54,11 @@ def update_worship_schedule(
     session: DatabaseSession,
 ) -> WorshipScheduleResponse:
     return WorshipScheduleService(session).update(church_id, schedule_id, request)
+
+
+@router.delete("/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_worship_schedule(
+    church_id: int, schedule_id: int, _permission: ScheduleManagePermission,
+    session: DatabaseSession,
+) -> None:
+    WorshipScheduleService(session).delete(church_id, schedule_id)

@@ -48,11 +48,11 @@ class _WorshipScheduleAdminScreenState
     final canManage = AppScope.of(context).has(AppPermission.scheduleManage);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('예배시간 관리'),
+        title: const Text('예배 일정 관리'),
         actions: [
           if (canManage)
             IconButton(
-              tooltip: '예배시간 등록',
+              tooltip: '예배 일정 등록',
               onPressed: _openEditor,
               icon: const Icon(Icons.add_rounded),
             ),
@@ -139,8 +139,50 @@ class _WorshipScheduleEditorScreenState
     super.dispose();
   }
 
+  Future<void> _delete() async {
+    final schedule = widget.schedule!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('예배 일정을 삭제할까요?'),
+        content: Text(
+          '${schedule.title} · ${schedule.dayLabel} ${schedule.time}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('취소'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('삭제', style: TextStyle(color: AppColors.danger)),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await AppScope.of(context).deleteWorshipSchedule(schedule);
+      if (mounted) Navigator.pop(context, true);
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          _saving = false;
+          _error = '삭제하지 못했습니다. 권한과 연결 상태를 확인해주세요.';
+        });
+    }
+  }
+
   Future<void> _pickTime() async {
-    final selected = await showTimePicker(context: context, initialTime: _time);
+    final selected = await showTimePicker(
+      context: context,
+      initialTime: _time,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: false),
+        child: child!,
+      ),
+    );
     if (selected != null && mounted) setState(() => _time = selected);
   }
 
@@ -177,7 +219,15 @@ class _WorshipScheduleEditorScreenState
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(widget.schedule == null ? '예배시간 등록' : '예배시간 수정'),
+      title: Text(widget.schedule == null ? '예배 일정 등록' : '예배 일정 수정'),
+      actions: [
+        if (widget.schedule != null)
+          IconButton(
+            tooltip: '예배 일정 삭제',
+            onPressed: _saving ? null : _delete,
+            icon: const Icon(Icons.delete_outline, color: AppColors.danger),
+          ),
+      ],
     ),
     body: SafeArea(
       child: SingleChildScrollView(
@@ -210,7 +260,7 @@ class _WorshipScheduleEditorScreenState
             Card(
               child: ListTile(
                 enabled: !_saving,
-                title: Text(_time.format(context)),
+                title: Text(formatWorshipTime(_time.hour, _time.minute)),
                 trailing: const Icon(Icons.schedule_outlined),
                 onTap: _pickTime,
               ),

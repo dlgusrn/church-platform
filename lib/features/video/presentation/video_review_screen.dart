@@ -141,6 +141,7 @@ class _VideoReviewScreenState extends State<VideoReviewScreen> {
         if (status == 'unpublished')
           videos.removeWhere((video) => completed.contains(video.id));
       });
+      AppScope.of(context).refreshVideos();
       await load(reset: true);
     } on VideoDataException catch (exception) {
       if (mounted) setState(() => error = exception.message);
@@ -167,6 +168,7 @@ class _VideoReviewScreenState extends State<VideoReviewScreen> {
       final updated = await AppScope.of(context).videoRepository!
           .updateVideo(churchId, video.id, result);
       if (!mounted) return;
+      AppScope.of(context).refreshVideos();
       setState(() {
         videos = [
           for (final item in videos)
@@ -297,7 +299,7 @@ class _VideoReviewScreenState extends State<VideoReviewScreen> {
       ),
       title: Text(video.title, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text(
-        '${_date(video.recordedAt)} · ${video.sourceType == VideoSourceType.synology ? 'NAS 영상' : 'YouTube'}${_category(video.categoryId)}${_collection(video.collectionId)}',
+        '${video.recordedAt == null ? '촬영일 미상' : _date(video.recordedAt)} · ${video.sourceType == VideoSourceType.synology ? 'NAS 영상' : 'YouTube'}${_category(video.categoryId)}${_collection(video.collectionId)}',
       ),
       trailing: Chip(label: Text(video.isPublished ? '공개' : '비공개')),
       onTap: () => edit(video),
@@ -311,7 +313,7 @@ class _VideoReviewScreenState extends State<VideoReviewScreen> {
       ? ' · 컬렉션 미지정'
       : ' · ${collections.where((item) => item.id == id).map((item) => item.title).firstOrNull ?? '컬렉션'}';
   static int _int(dynamic value) => value is int ? value : 0;
-  static String _date(DateTime value) =>
+  static String _date(DateTime? value) => value == null ? '' :
       '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
   static VideoItem _video(dynamic value) {
     final item = (value as Map).cast<String, dynamic>();
@@ -324,7 +326,7 @@ class _VideoReviewScreenState extends State<VideoReviewScreen> {
           ? VideoSourceType.synology
           : VideoSourceType.youtube,
       sourceRef: '',
-      recordedAt: DateTime.parse(item['recorded_at'] as String).toLocal(),
+      recordedAt: DateTime.tryParse(item['recorded_at'] as String? ?? '')?.toLocal(),
       durationSeconds: item['duration_seconds'] as int?,
       thumbnailRef: item['thumbnail_ref'] as String?,
       isPublished: item['is_published'] as bool? ?? false,
@@ -429,10 +431,10 @@ class _VideoEditSheetState extends State<_VideoEditSheet> {
             FilledButton(
               onPressed: () {
                 final parsed = DateTime.tryParse(date.text.trim());
-                if (title.text.trim().isEmpty || parsed == null) return;
+                if (title.text.trim().isEmpty || (date.text.trim().isNotEmpty && parsed == null)) return;
                 Navigator.pop(context, {
                   'title': title.text.trim(),
-                  'recorded_at': '${parsed.toUtc().toIso8601String()}',
+                  'recorded_at': parsed?.toUtc().toIso8601String(),
                   'category_id': categoryId == null
                       ? null
                       : int.tryParse(categoryId!),

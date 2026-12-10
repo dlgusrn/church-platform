@@ -54,6 +54,13 @@ class WorshipScheduleService:
         self.session.commit()
         return WorshipScheduleResponse.model_validate(schedule)
 
+    def delete(self, church_id: int, schedule_id: int) -> None:
+        schedule = self.schedules.get_for_church(schedule_id, church_id, for_update=True)
+        if schedule is None:
+            raise NotFoundError("Worship schedule not found")
+        self.session.delete(schedule)
+        self.session.commit()
+
     def _require_church(self, church_id: int) -> None:
         church = self.churches.get_by_id(church_id)
         if church is None or not church.is_active:

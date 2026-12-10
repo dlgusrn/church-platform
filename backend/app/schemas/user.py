@@ -8,10 +8,12 @@ class UserResponse(BaseModel):
 
     id: int
     name: str
+    display_name: str | None = None
     email: str | None
     phone: str | None
     email_verified_at: datetime | None
     phone_verified_at: datetime | None
+    is_platform_admin: bool = False
     is_active: bool
     created_at: datetime
     updated_at: datetime

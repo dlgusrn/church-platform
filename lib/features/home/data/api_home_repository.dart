@@ -3,7 +3,7 @@ import '../../../core/network/api_model_mapper.dart';
 import '../domain/home_models.dart';
 import 'home_repository.dart';
 
-class ApiHomeRepository implements HomeRepository {
+class ApiHomeRepository implements IndependentHomeSections {
   ApiHomeRepository(this.client);
   final ApiClient client;
 
@@ -16,17 +16,20 @@ class ApiHomeRepository implements HomeRepository {
       final schedules = includeSchedules
           ? await getWorshipSchedules(churchId)
           : const <WorshipSchedule>[];
-      final liveJson = await client.get(
-        '/api/v1/churches/$churchId/live-broadcasts/current',
-      );
       return HomeContent(
-        live: liveJson == null ? null : _live(liveJson),
+        live: await currentLive(churchId),
         schedules: schedules,
         recentVideos: const [],
       );
     } on ApiException catch (error) {
       throw HomeDataException(error.message);
     }
+  }
+
+  @override
+  Future<LiveBroadcast?> currentLive(String churchId) async {
+    final json = await client.get('/api/v1/churches/$churchId/live-broadcasts/current');
+    return json == null ? null : _live(json);
   }
 
   @override
@@ -65,6 +68,11 @@ class ApiHomeRepository implements HomeRepository {
   );
 
   @override
+  Future<void> deleteWorshipSchedule(String churchId, String scheduleId) async {
+    await client.delete('/api/v1/churches/$churchId/worship-schedules/$scheduleId');
+  }
+
+  @override
   Future<List<LiveBroadcast>> getLiveBroadcasts(String churchId) =>
       _requestList('/api/v1/churches/$churchId/live-broadcasts', _live);
 
@@ -76,6 +84,19 @@ class ApiHomeRepository implements HomeRepository {
     () => client.post(
       '/api/v1/churches/$churchId/live-broadcasts',
       body: _liveBody(draft),
+    ),
+    _live,
+  );
+
+  @override
+  Future<LiveBroadcast> setLiveStatus(
+    String churchId,
+    String broadcastId,
+    LiveBroadcastStatus status,
+  ) => _requestOne(
+    () => client.patch(
+      '/api/v1/churches/$churchId/live-broadcasts/$broadcastId',
+      body: {'status': status.name},
     ),
     _live,
   );
@@ -141,6 +162,9 @@ class ApiHomeRepository implements HomeRepository {
       titleOverride: map['title_override'] as String?,
       displayTitle: map['display_title'] as String,
       youtubeUrl: map['youtube_url'] as String,
+      viewerApproved: map['viewer_approved'] as bool?,
+      streamRevision: map['stream_revision'] as String?,
+      hasEntryPassword: map['has_entry_password'] == true,
       status: _status(map['status']),
       startedAt: map['started_at'] == null
           ? null

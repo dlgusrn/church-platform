@@ -1,0 +1,6 @@
+*
+!app/
+!alembic/
+!alembic.ini
+!requirements.txt
+!initialize.py

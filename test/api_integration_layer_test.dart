@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:church_app/core/auth/api_auth_repository.dart';
@@ -13,10 +14,101 @@ import 'package:church_app/features/church/data/api_membership_repository.dart';
 import 'package:church_app/features/church/data/membership_repository.dart';
 import 'package:church_app/features/home/data/api_home_repository.dart';
 import 'package:church_app/features/home/domain/home_models.dart';
+import 'package:church_app/features/live/data/api_live_access_service.dart';
 import 'package:church_app/features/video/data/api_video_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('최초 로그인 후 새 앱 인스턴스에서 복원하고 로그아웃 후에는 복원하지 않는다', () async {
+    final store = MemoryTokenStore();
+    final first = ApiAuthRepository(apiClient(FakeHttpTransport([
+      tokenResponse, jsonResponse(200, userJson), jsonResponse(200, [approvedMembershipJson]),
+    ]), store));
+    final user = await first.signIn(loginId: 'member@example.com', password: 'test-password');
+    final network = FakeHttpTransport([
+      jsonResponse(200, userJson), jsonResponse(200, [approvedMembershipJson]),
+    ]);
+    final next = ApiAuthRepository(apiClient(network, store));
+    expect((await next.restoreSession())?.id, user.id);
+    expect(network.requests.every((r) => r.method == 'GET'), isTrue);
+    await next.signOut();
+    expect(await ApiAuthRepository(apiClient(network, store)).restoreSession(), isNull);
+  });
+
+  for (final status in [null, 503, 429]) {
+    test('일시적인 갱신 실패($status)는 로그인을 유지하고 재시도할 수 있다', () async {
+      final store = MemoryTokenStore()..accessToken = 'expired'..refreshToken = 'saved';
+      final network = FakeHttpTransport([
+        jsonResponse(401, {}), if (status != null) jsonResponse(status, {}),
+      ]);
+      final client = apiClient(network, store);
+      var expired = false;
+      client.onSessionExpired = () { expired = true; };
+      final repo = ApiAuthRepository(client);
+      await expectLater(repo.restoreSession(), throwsA(isA<ApiException>()));
+      expect(expired, isFalse);
+      expect(store.refreshToken, 'saved');
+      network.responses.addAll([
+        jsonResponse(401, {}), tokenResponse, jsonResponse(200, userJson), jsonResponse(200, []),
+      ]);
+      expect(await repo.restoreSession(), isNotNull);
+    });
+  }
+
+  test('로그아웃 전에 시작한 갱신이 늦게 끝나도 로그인 정보가 되살아나지 않는다', () async {
+    final store = MemoryTokenStore()..accessToken = 'expired'..refreshToken = 'saved';
+    final network = _DelayedRefresh();
+    final client = apiClient(network, store);
+    final pending = expectLater(client.get('/api/v1/users/me'), throwsA(isA<SessionExpiredException>()));
+    await network.started.future;
+    await ApiAuthRepository(client).signOut();
+    network.result.complete(tokenResponse);
+    await pending;
+    expect(store.accessToken, isNull);
+    expect(store.refreshToken, isNull);
+  });
+
+  test('교회 공통 설정은 방송 ID 없이 조회하고 저장·해제한다', () async {
+    final transport = FakeHttpTransport([
+      jsonResponse(200, {'has_entry_password': false}),
+      jsonResponse(200, {'has_entry_password': true}),
+      jsonResponse(200, {'has_entry_password': false}),
+    ]);
+    final service = ApiLiveAccessService(
+      apiClient(transport, MemoryTokenStore()..accessToken = 'access'),
+    );
+    expect(await service.hasPassword('2'), isFalse);
+    expect(await service.setPassword('2', '012345'), isTrue);
+    expect(await service.setPassword('2', null), isFalse);
+    for (final request in transport.requests) {
+      expect(request.uri.path, '/api/v1/churches/2/live-broadcasts/password');
+    }
+    expect(jsonDecode(transport.requests[1].body!), {'password': '012345'});
+    expect(jsonDecode(transport.requests[2].body!), {'password': null});
+  });
+
+  test('LIVE 입장 비밀번호는 요청 본문으로 전송하고 응답 주소로 재생한다', () async {
+    final transport = FakeHttpTransport([
+      jsonResponse(200, {'youtube_url': 'https://youtu.be/example', 'proof': 'ticket'}),
+      jsonResponse(200, {'ok': true}),
+    ]);
+    final service = ApiLiveAccessService(
+      apiClient(transport, MemoryTokenStore()..accessToken = 'access'),
+    );
+    final grant = await service.verifyPassword(
+      churchId: '2', liveId: '7', password: '012345',
+    );
+    final request = transport.requests.single;
+    expect(request.uri.path, '/api/v1/churches/2/live-broadcasts/7/enter');
+    expect(request.uri.queryParameters, {'with_presence': 'true'});
+    expect(jsonDecode(request.body!), {'password': '012345'});
+    await service.reportPresence('2', grant!, 'current-run');
+    final pulse = transport.requests.last;
+    expect(pulse.uri.path, '/api/v1/churches/2/live-broadcasts/7/presence');
+    expect(jsonDecode(pulse.body!), {'stream_revision': 'current-run', 'proof': 'ticket'});
+    expect(grant.youtubeUrl, 'https://youtu.be/example');
+  });
+
   test('한글이 포함된 JSON request body를 UTF-8 bytes로 전송한다', () async {
     final transport = FakeHttpTransport([
       jsonResponse(201, {'id': 1}),
@@ -54,13 +146,32 @@ void main() {
     final content = await repository.getHomeContent('1');
 
     expect(content.schedules.single.name, '낮예배');
-    expect(content.schedules.single.displayTime, '11:00');
+    expect(content.schedules.single.displayTime, 'AM 11:00');
     expect(content.live?.displayTitle, '서버가 만든 정확한 제목');
     expect(content.live?.status, LiveBroadcastStatus.live);
     expect(transport.requests.map((item) => item.uri.path), [
       '/api/v1/churches/1/worship-schedules',
       '/api/v1/churches/1/live-broadcasts/current',
     ]);
+  });
+
+  test('승인 대기용 LIVE 응답은 주소가 비어도 입장 비밀번호 설정을 유지한다', () async {
+    final transport = FakeHttpTransport([
+      jsonResponse(200, {
+        ...liveBroadcastJson,
+        'youtube_url': '',
+        'viewer_approved': false,
+        'has_entry_password': true,
+      }),
+    ]);
+    final repository = ApiHomeRepository(
+      apiClient(transport, MemoryTokenStore()..accessToken = 'access'),
+    );
+    final content = await repository.getHomeContent('1', includeSchedules: false);
+    expect(content.live?.viewerApproved, isFalse);
+    expect(content.live?.hasEntryPassword, isTrue);
+    expect(content.live?.youtubeUrl, isEmpty);
+    expect(transport.requests.single.uri.path, '/api/v1/churches/1/live-broadcasts/current');
   });
 
   test('current LIVE null과 빈 예배 일정 응답을 empty state로 매핑한다', () async {
@@ -527,4 +638,19 @@ class FakeHttpTransport implements HttpTransport {
 
   @override
   void close() {}
+}
+
+class _DelayedRefresh extends FakeHttpTransport {
+  _DelayedRefresh() : super([]);
+  final started = Completer<void>();
+  final result = Completer<HttpTransportResponse>();
+
+  @override
+  Future<HttpTransportResponse> send({
+    required String method, required Uri uri, required Map<String,String> headers, List<int>? bodyBytes,
+  }) async {
+    if (method == 'GET') return jsonResponse(401, {});
+    started.complete();
+    return result.future;
+  }
 }

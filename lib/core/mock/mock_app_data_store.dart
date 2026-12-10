@@ -61,7 +61,13 @@ class MockAppDataStore {
   static const memberRole = AppRole(
     id: 'member',
     name: '성도',
-    defaultPermissions: {AppPermission.liveAccess, AppPermission.vodView},
+    defaultPermissions: {
+      AppPermission.liveAccess,
+      AppPermission.vodView,
+      AppPermission.mediaVideoView,
+      AppPermission.mediaAudioView,
+      AppPermission.noticeView,
+    },
   );
   static const staffRole = AppRole(
     id: 'staff',

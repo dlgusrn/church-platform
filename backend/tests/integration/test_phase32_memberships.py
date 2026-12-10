@@ -190,6 +190,8 @@ def test_approval_effective_permissions_and_validation(
     assert approve.json()["effective_permissions"] == [
         "live.access",
         "media.audio.view",
+        "media.video.view",
+        "notice.view",
     ]
     mysql_session.expire_all()
     stored_overrides = mysql_session.scalars(
@@ -214,6 +216,8 @@ def test_approval_effective_permissions_and_validation(
     assert memberships.json()[0]["effective_permissions"] == [
         "live.access",
         "media.audio.view",
+        "media.video.view",
+        "notice.view",
     ]
 
     overlap = client.patch(
@@ -372,3 +376,332 @@ def test_bootstrap_admin_is_idempotent_and_requires_existing_resources(
         bootstrap_admin(mysql_session, "missing@example.com", scenario.church.code)
     with pytest.raises(NotFoundError, match="Church not found"):
         bootstrap_admin(mysql_session, scenario.admin.email or "", "missing-church")
+
+
+def test_approved_member_role_change_and_restore(
+    client: TestClient, mysql_session: Session, scenario: Scenario
+) -> None:
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    base = f"/api/v1/churches/{scenario.church.id}/memberships"
+    joined = client.post(base, headers=member)
+    assert joined.status_code == 201
+    target = f"{base}/{joined.json()['membership_id']}"
+    approved = client.post(
+        f"{target}/approve", headers=admin, json={"role_id": scenario.member_role.id}
+    )
+    assert approved.status_code == 200
+    original = approved.json()
+    assert "notice.view" in original["effective_permissions"]
+    staff = mysql_session.scalar(
+        select(Role).where(Role.church_id.is_(None), Role.code == "staff")
+    )
+    assert staff is not None
+
+    for role, can_view_schedule in [(staff, True), (scenario.member_role, False)]:
+        saved = client.patch(
+            f"{target}/permissions", headers=admin, json={"role_id": role.id}
+        )
+        assert saved.status_code == 200, saved.text
+        mysql_session.expire_all()
+        response = client.get("/api/v1/users/me/memberships", headers=member)
+        assert response.status_code == 200
+        current = response.json()[0]
+        assert current["membership_id"] == original["membership_id"]
+        assert current["status"] == "approved"
+        assert current["approved_at"] == original["approved_at"]
+        assert current["role"]["id"] == role.id
+        assert "notice.view" in current["effective_permissions"]
+        assert ("schedule.view" in current["effective_permissions"]) == can_view_schedule
+        assert current["effective_permissions"] == saved.json()["effective_permissions"]
+    assert current["effective_permissions"] == original["effective_permissions"]
+
+
+def test_approved_directory_search_and_pages(client: TestClient, scenario: Scenario) -> None:
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    base = f"/api/v1/churches/{scenario.church.id}/memberships"
+    url = f"{base}/approved"
+    joined = client.post(base, headers=member).json()["membership_id"]
+    assert [m["user"]["id"] for m in client.get(url, headers=admin).json()] == [scenario.admin.id]
+    assert client.post(
+        f"{base}/{joined}/approve", headers=admin, json={"role_id": scenario.member_role.id}
+    ).status_code == 200
+    assert client.get(url, headers=member).status_code == 403
+    assert client.get(
+        f"/api/v1/churches/{scenario.other_church.id}/memberships/approved", headers=admin
+    ).status_code == 403
+    for term in ("applicant", scenario.applicant.email):
+        rows = client.get(url, headers=admin, params={"q": term}).json()
+        assert len(rows) == 1
+        assert rows[0]["membership_id"] == joined
+        assert rows[0]["role"]["id"] == scenario.member_role.id
+        assert rows[0]["status"] == "approved"
+    assert client.get(url, headers=admin, params={"q": "%"}).json() == []
+    for offset, user in enumerate([scenario.admin, scenario.applicant]):
+        page = client.get(url, headers=admin, params={"offset": offset, "limit": 1}).json()
+        assert [m["user"]["id"] for m in page] == [user.id]
+
+
+def test_custom_role_lifecycle_and_member_overrides(client, scenario):
+    base = f"/api/v1/churches/{scenario.church.id}"
+    roles = base + "/roles"
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    data = {"name": "  방송팀  ", "permissions": ["notice.view", "live.manage"]}
+    created = client.post(roles, headers=admin, json=data)
+    assert created.status_code == 201, created.text
+    role = created.json()
+    assert role["name"] == "방송팀" and not role["is_system"]
+    url = f"{roles}/{role['id']}"
+    assert client.post(roles, headers=admin, json=data).status_code == 409
+    join = client.post(base + "/memberships", headers=member).json()
+    mid = join["membership_id"]
+    assigned = client.post(f"{base}/memberships/{mid}/approve", headers=admin, json={
+        "role_id": role["id"], "granted_permissions": ["schedule.view"],
+        "denied_permissions": ["notice.view"],
+    })
+    assert assigned.status_code == 200
+    changed = client.put(url, headers=admin, json={
+        "name": "공지팀", "permissions": ["notice.view", "notice.create"]
+    })
+    assert changed.status_code == 200
+    assert changed.json()["code"] == role["code"]
+    effective = client.get(f"/api/v1/memberships/{mid}/permissions", headers=member).json()
+    assert effective["effective_permissions"] == ["notice.create", "schedule.view"]
+    assert client.delete(url, headers=admin).status_code == 409
+    assert client.put(url, headers=member, json=data).status_code == 403
+    assert client.patch(f"{base}/memberships/{mid}/permissions", headers=admin, json={
+        "role_id": scenario.member_role.id, "granted_permissions": [], "denied_permissions": [],
+    }).status_code == 200
+    assert client.delete(url, headers=admin).status_code == 204
+    assert role["id"] not in [r["id"] for r in client.get(roles, headers=admin).json()]
+
+
+def test_role_management_boundaries(client, scenario, mysql_session):
+    roles = f"/api/v1/churches/{scenario.church.id}/roles"
+    admin = scenario.headers(scenario.admin)
+    data = {"name": "팀장", "permissions": []}
+    other = Role(church_id=scenario.other_church.id, name="타 교회", code="team")
+    mysql_session.add(other)
+    mysql_session.commit()
+    for role_id in (scenario.member_role.id, other.id):
+        url = f"{roles}/{role_id}"
+        assert client.put(url, headers=admin, json=data).status_code == 404
+        assert client.delete(url, headers=admin).status_code == 404
+    for invalid in ({"name": "  "}, {"name": "가" * 101}, {"permissions": ["unknown"]}):
+        assert client.post(roles, headers=admin, json=data | invalid).status_code == 422
+    created = client.post(roles, headers=admin, json=data | {
+        "permissions": ["role.view", "role.manage"]
+    }).json()
+    member = scenario.headers(scenario.applicant)
+    memberships = roles.removesuffix("/roles") + "/memberships"
+    mid = client.post(memberships, headers=member).json()["membership_id"]
+    assert client.post(f"{memberships}/{mid}/approve", headers=admin, json={
+        "role_id": created["id"], "granted_permissions": [], "denied_permissions": [],
+    }).status_code == 200
+    assert client.put(f"{roles}/{created['id']}", headers=member, json=data).status_code == 403
+    assert client.post(roles, headers=member, json={
+        "name": "관리팀", "permissions": ["church.manage"]
+    }).status_code == 403
+
+
+def test_church_directory_and_platform_admin(client, scenario, mysql_session):
+    from app.services.platform_admin import set_platform_admin
+    root = "/api/v1/churches"
+    source = f"{root}/{scenario.church.id}"
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    profile = {
+        "name": f"새 교회 {uuid4().hex[:12]}",
+        "pastor": "담임목사",
+        "phone": "043-123-4567",
+        "address": "청주시",
+        "introduction": " 환영합니다 ",
+    }
+    assert client.get(source, headers=member).status_code == 403
+    local = client.get(source, headers=admin).json()
+    assert local["can_edit"] and not local["can_create"]
+    assert client.post(source + "/registrations", headers=admin, json=profile).status_code == 403
+    set_platform_admin(mysql_session, scenario.admin, True)
+    assert client.get(source, headers=admin).json()["can_create"]
+    assert client.post(source + "/registrations", headers=admin, json={"name": " "}).status_code == 422
+    created = client.post(source + "/registrations", headers=admin, json=profile)
+    assert created.status_code == 201, created.text
+    church = created.json()
+    url = f"{root}/{church['id']}"
+    assert church in client.get(root, headers=member).json()
+    assert set(church) == {"id", "name", "code"}
+    assert client.post(source + "/registrations", headers=admin, json=profile).status_code == 409
+    detail = client.get(url, headers=admin).json()
+    assert detail["can_edit"] and detail["introduction"] == "환영합니다"
+    assert "live_entry_password_hash" not in detail
+    memberships = client.get("/api/v1/users/me/memberships", headers=admin).json()
+    assert {m["church"]["id"] for m in memberships} >= {scenario.church.id, scenario.other_church.id, church["id"]}
+    new = next(m for m in memberships if m["church"]["id"] == church["id"])
+    assert new["role"]["code"] == "platform_admin" and new["status"] == "approved"
+    updated = client.put(url, headers=admin, json=profile | {"name": profile["name"] + " 수정", "phone": ""})
+    assert updated.status_code == 200 and updated.json()["code"] == church["code"]
+    assert client.get(url, headers=admin).json()["phone"] is None
+    join = client.post(url + "/memberships", headers=member).json()
+    assert client.get(url, headers=member).status_code == 403
+    assert client.post(f"{url}/memberships/{join['membership_id']}/approve", headers=admin, json={
+        "role_id": scenario.member_role.id, "granted_permissions": [], "denied_permissions": [],
+    }).status_code == 200
+    detail = client.get(url, headers=member).json()
+    assert detail["address"] == "청주시" and not detail["can_edit"] and not detail["can_create"]
+    assert client.put(url, headers=member, json=profile).status_code == 403
+    assert client.post(url + "/registrations", headers=member, json=profile).status_code == 403
+    assert client.get(f"{root}/{scenario.other_church.id}", headers=admin).json()["can_edit"]
+    set_platform_admin(mysql_session, scenario.admin, False)
+    assert client.get(url, headers=admin).status_code == 403
+    assert client.get(source, headers=admin).json()["can_edit"]
+    assert not client.get(source, headers=admin).json()["can_create"]
+    assert client.put(f"{root}/{scenario.other_church.id}", headers=admin, json=profile).status_code == 403
+    assert all(m["church"]["id"] != church["id"] for m in
+               client.get("/api/v1/users/me/memberships", headers=admin).json())
+    assert client.post(url + "/memberships", headers=admin).json()["status"] == "pending"
+
+
+def test_platform_access_preserves_pending_and_blocks_local_role_changes(client, scenario, mysql_session):
+    from app.services.platform_admin import set_platform_admin
+
+    root = f"/api/v1/churches/{scenario.church.id}"
+    local = scenario.headers(scenario.admin)
+    account = scenario.headers(scenario.applicant)
+    pending = client.post(root + "/memberships", headers=account).json()
+    mid = pending["membership_id"]
+    set_platform_admin(mysql_session, scenario.applicant, True)
+    assert client.get("/api/v1/users/me", headers=account).json()["is_platform_admin"]
+    assert client.get(root, headers=account).json()["can_create"]
+    assert client.post(f"{root}/memberships/{mid}/approve", headers=local, json={
+        "role_id": scenario.member_role.id, "granted_permissions": [], "denied_permissions": [],
+    }).status_code == 403
+    set_platform_admin(mysql_session, scenario.applicant, False)
+    assert not client.get("/api/v1/users/me", headers=account).json()["is_platform_admin"]
+    restored = client.get("/api/v1/users/me/memberships", headers=account).json()
+    assert [(m["membership_id"], m["status"]) for m in restored] == [(mid, "pending")]
+    assert client.get(root, headers=account).status_code == 403
+
+
+def test_remove_affiliation_and_reapply(client, scenario, mysql_session):
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    base = f"/api/v1/churches/{scenario.church.id}"
+    other = f"/api/v1/churches/{scenario.other_church.id}"
+    mid = client.post(base + "/memberships", headers=member).json()["membership_id"]
+    target = f"{base}/memberships/{mid}"
+    remove = target + "/remove"
+    assert client.post(remove, headers=admin).status_code == 409
+    assert client.post(target + "/approve", headers=admin, json={
+        "role_id": scenario.member_role.id, "granted_permissions": ["notice.create"],
+    }).status_code == 200
+    mysql_session.add(ChurchMembership(
+        user_id=scenario.applicant.id, church_id=scenario.other_church.id,
+        status=MembershipStatus.APPROVED, role_id=scenario.member_role.id,
+        requested_at=datetime.now(UTC), approved_at=datetime.now(UTC),
+    ))
+    mysql_session.commit()
+    notice = client.post(base + "/notices", headers=member, json={"title": "기록", "content": "내용"})
+    assert notice.status_code == 201
+    assert client.post(remove, headers=member).status_code == 403
+    assert client.post(remove, headers=admin).status_code == 200
+    assert client.post(remove, headers=admin).status_code == 409
+    assert client.get(base, headers=member).status_code == 403
+    assert client.get(base + "/live-broadcasts/current", headers=member).status_code == 403
+    assert client.get(other, headers=member).status_code == 200
+    assert client.get("/api/v1/users/me", headers=member).status_code == 200
+    remaining = client.get("/api/v1/users/me/memberships", headers=member).json()
+    assert [m["church"]["id"] for m in remaining] == [scenario.other_church.id]
+    assert client.get(f"{base}/notices/{notice.json()['id']}", headers=admin).status_code == 200
+    mysql_session.expire_all()
+    record = mysql_session.get(ChurchMembership, mid)
+    assert record.removed_at and record.rejected_at is None
+    assert record.role_id is None and not record.permission_overrides
+    again = client.post(base + "/memberships", headers=member).json()
+    assert again["membership_id"] == mid and again["status"] == "pending"
+    assert not again["effective_permissions"]
+    mysql_session.refresh(record)
+    assert record.removed_at is None
+
+
+def test_removal_protects_self_other_church_and_platform(client, scenario, mysql_session):
+    from app.services.platform_admin import set_platform_admin
+
+    base = f"/api/v1/churches/{scenario.church.id}/memberships"
+    admin = scenario.headers(scenario.admin)
+    assert client.post(f"{base}/{scenario.admin_membership.id}/remove", headers=admin).status_code == 403
+    set_platform_admin(mysql_session, scenario.applicant, True)
+    account = scenario.headers(scenario.applicant)
+    rows = client.get("/api/v1/users/me/memberships", headers=account).json()
+    for row in rows:
+        response = client.post(f"{base}/{row['membership_id']}/remove", headers=admin)
+        assert response.status_code == (403 if row["church"]["id"] == scenario.church.id else 404)
+
+
+def test_member_manager_cannot_remove_more_privileged_member(client, scenario):
+    base = f"/api/v1/churches/{scenario.church.id}/memberships"
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    mid = client.post(base, headers=member).json()["membership_id"]
+    assert client.post(f"{base}/{mid}/approve", headers=admin, json={
+        "role_id": scenario.member_role.id, "granted_permissions": ["member.manage"],
+    }).status_code == 200
+    target = f"{base}/{scenario.admin_membership.id}/remove"
+    assert client.post(target, headers=member).status_code == 403
+    assert client.get(base + "/approved", headers=admin).status_code == 200
+
+
+def test_inbox_approval_notice_scope_and_delivery(client, scenario, mysql_session, monkeypatch):
+    from app.services.platform_admin import set_platform_admin
+    from app.services.push import deliver_one
+
+    monkeypatch.delenv("PUSH_ENABLED", raising=False)
+    inbox = "/api/v1/notifications"
+    base = f"/api/v1/churches/{scenario.church.id}"
+    admin = scenario.headers(scenario.admin)
+    member = scenario.headers(scenario.applicant)
+    device = dict(installation=uuid4().hex, platform="ios", token=uuid4().hex)
+    assert client.get(inbox).status_code == 401
+    assert client.get(inbox, headers=member).json() == dict(items=[], ios=False, android=False)
+    for _ in range(2):
+        assert client.post(inbox + "/devices", headers=member, json=device).status_code == 200
+    mid = client.post(base + "/memberships", headers=member).json()["membership_id"]
+    assert client.post(base + "/notices", headers=admin, json=dict(title="대기 중", content="본문")).status_code == 201
+    assert not client.get(inbox, headers=member).json()["items"]
+    assert client.post(f"{base}/memberships/{mid}/approve", headers=admin, json={
+        "role_id": scenario.member_role.id, "granted_permissions": ["notice.view"],
+    }).status_code == 200
+    approval, = client.get(inbox, headers=member).json()["items"]
+    assert approval["kind"] == "approval" and not approval["read"]
+    path = f"{inbox}/{approval['id']}/read"
+    assert client.post(path, headers=admin).status_code == 404
+    assert client.post(path, headers=member).status_code == 200
+    assert client.get(inbox, headers=member).json()["items"][0]["read"]
+    set_platform_admin(mysql_session, scenario.admin, True)
+    other = f"/api/v1/churches/{scenario.other_church.id}"
+    payload = dict(title="새 소식", content="본문")
+    assert client.post(other + "/notices", headers=admin, json=payload).status_code == 201
+    assert len(client.get(inbox, headers=member).json()["items"]) == 1
+    payload["audience"] = {"all_churches": True}
+    assert client.post(other + "/notices", headers=admin, json=payload).status_code == 201
+    assert len(client.get(inbox, headers=member).json()["items"]) == 2
+    assert len(client.get(inbox, headers=admin).json()["items"]) == 3
+
+    class FakeSender:
+        sent = []
+
+        def send(self, device, title, body):
+            self.sent.append(body)
+            return "sent"
+
+    sender = FakeSender()
+    assert deliver_one(mysql_session, sender, ["ios"]) == "sent"
+    assert deliver_one(mysql_session, sender, ["ios"]) == "sent"
+    assert deliver_one(mysql_session, sender, ["ios"]) is None
+    assert sorted(sender.sent) == sorted(["가입 승인", "새 공지사항"])
+    assert client.post(base + "/notices", headers=admin, json=payload).status_code == 201
+    assert client.post(f"{base}/memberships/{mid}/remove", headers=admin).status_code == 200
+    assert not client.get(inbox, headers=member).json()["items"]
+    assert deliver_one(mysql_session, sender, ["ios"]) == "skipped"
+    assert client.post(inbox + "/devices/remove", headers=member, json=device).status_code == 200

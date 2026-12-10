@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
+import '../../../core/auth/api_auth_repository.dart';
+import '../../notifications/notifications.dart';
 import '../../../app/app_state.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../shared/models/user.dart';
 import '../../../shared/widgets/overflow_only_scroll_physics.dart';
+import '../../live/presentation/live_entry.dart';
 import 'church_ui_components.dart';
 
 class JoinRequestCompleteScreen extends StatefulWidget {
@@ -18,11 +21,39 @@ class JoinRequestCompleteScreen extends StatefulWidget {
 
 class _JoinRequestCompleteScreenState extends State<JoinRequestCompleteScreen> {
   bool _checkingApproval = false;
+  bool _openingLive = false;
+  bool _signingOut = false;
+  bool get _busy => _checkingApproval || _openingLive || _signingOut;
   String? _approvalMessage;
+
+  Future<void> _openLive(ChurchMembership membership) async {
+    setState(() {
+      _openingLive = true;
+      _approvalMessage = null;
+    });
+    try {
+      await LiveEntry.openCurrent(context, membership.church.id);
+    } finally {
+      if (mounted) setState(() => _openingLive = false);
+    }
+  }
+
+  Future<void> _signOut(AppState state) async {
+    setState(() => _signingOut = true);
+    try {
+      await state.signOut();
+    } catch (_) {
+      if (mounted)
+        setState(() => _approvalMessage = '로그아웃하지 못했습니다. 다시 시도해주세요.');
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    final account = state.authRepository;
     final membership = state.lastRequestedMembership!;
     return Scaffold(
       body: SafeArea(
@@ -92,6 +123,26 @@ class _JoinRequestCompleteScreenState extends State<JoinRequestCompleteScreen> {
                           ),
                         ),
                       ),
+                      if (account is ApiAuthRepository)
+                        TextButton.icon(
+                          icon: const Icon(Icons.notifications_outlined),
+                          label: const Text('알림함'),
+                          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => InboxScreen(service: account.notifications),
+                          )),
+                        ),
+                      if (widget.onboarding) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : () => _openLive(membership),
+                          icon: const Icon(Icons.live_tv_outlined),
+                          label: Text(_openingLive ? '방송 확인 중…' : '생방송 입장'),
+                        ),
+                        TextButton(
+                          onPressed: _busy ? null : () => _signOut(state),
+                          child: const Text('로그아웃'),
+                        ),
+                      ],
                       if (_approvalMessage != null) ...[
                         const SizedBox(height: AppSpacing.md),
                         Semantics(
@@ -123,7 +174,7 @@ class _JoinRequestCompleteScreenState extends State<JoinRequestCompleteScreen> {
         child: SizedBox(
           width: double.infinity,
           child: FilledButton(
-            onPressed: _checkingApproval
+            onPressed: _busy
                 ? null
                 : () async {
                     if (!widget.onboarding && state.activeMembership != null) {

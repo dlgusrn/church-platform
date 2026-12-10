@@ -1,7 +1,9 @@
+import '../../live/data/mock_live_access_service.dart';
 import '../domain/home_models.dart';
 import 'home_repository.dart';
 
 class MockHomeRepository implements HomeRepository {
+  final liveAccess = MockLiveAccessService();
   final Map<String, List<WorshipSchedule>> _schedules = {};
   final Map<String, List<LiveBroadcast>> _broadcasts = {};
 
@@ -34,7 +36,22 @@ class MockHomeRepository implements HomeRepository {
         .where((item) => item.status == LiveBroadcastStatus.live)
         .firstOrNull;
     return HomeContent(
-      live: current,
+      live: current == null
+          ? null
+          : LiveBroadcast(
+              id: current.id,
+              churchId: current.churchId,
+              displayTitle: current.displayTitle,
+              youtubeUrl: current.youtubeUrl,
+              status: current.status,
+              broadcastDate: current.broadcastDate,
+              worshipType: current.worshipType,
+              customWorshipName: current.customWorshipName,
+              titleOverride: current.titleOverride,
+              startedAt: current.startedAt,
+              endedAt: current.endedAt,
+              hasEntryPassword: await liveAccess.hasPassword(churchId),
+            ),
       schedules: includeSchedules
           ? _churchSchedules(churchId).where((item) => item.isActive).toList()
           : const [],
@@ -57,7 +74,7 @@ class MockHomeRepository implements HomeRepository {
     WorshipScheduleDraft draft,
   ) async {
     final item = _fromDraft(
-      id: 'schedule-${_churchSchedules(churchId).length + 1}',
+      id: 'schedule-${DateTime.now().microsecondsSinceEpoch}',
       churchId: churchId,
       draft: draft,
     );
@@ -83,6 +100,11 @@ class MockHomeRepository implements HomeRepository {
   }
 
   @override
+  Future<void> deleteWorshipSchedule(String churchId, String scheduleId) async {
+    _churchSchedules(churchId).removeWhere((item) => item.id == scheduleId);
+  }
+
+  @override
   Future<List<LiveBroadcast>> getLiveBroadcasts(String churchId) async =>
       List.unmodifiable(_churchBroadcasts(churchId));
 
@@ -91,6 +113,7 @@ class MockHomeRepository implements HomeRepository {
     String churchId,
     LiveBroadcastDraft draft,
   ) async {
+    _checkLive(churchId, draft);
     final item = _liveFromDraft(
       id: 'live-${_churchBroadcasts(churchId).length + 1}',
       churchId: churchId,
@@ -101,6 +124,23 @@ class MockHomeRepository implements HomeRepository {
   }
 
   @override
+  Future<LiveBroadcast> setLiveStatus(
+    String churchId,
+    String broadcastId,
+    LiveBroadcastStatus status,
+  ) async {
+    final item = _churchBroadcasts(churchId).firstWhere((b) => b.id == broadcastId);
+    return updateLiveBroadcast(churchId, broadcastId, LiveBroadcastDraft(
+      worshipType: item.worshipType,
+      customWorshipName: item.customWorshipName,
+      broadcastDate: item.broadcastDate,
+      titleOverride: item.titleOverride,
+      youtubeUrl: item.youtubeUrl,
+      status: status,
+    ));
+  }
+
+  @override
   Future<LiveBroadcast> updateLiveBroadcast(
     String churchId,
     String broadcastId,
@@ -108,6 +148,7 @@ class MockHomeRepository implements HomeRepository {
   ) async {
     final items = _churchBroadcasts(churchId);
     final index = items.indexWhere((item) => item.id == broadcastId);
+    _checkLive(churchId, draft, broadcastId);
     final updated = _liveFromDraft(
       id: broadcastId,
       churchId: churchId,
@@ -115,6 +156,15 @@ class MockHomeRepository implements HomeRepository {
     );
     items[index] = updated;
     return updated;
+  }
+
+  void _checkLive(String churchId, LiveBroadcastDraft draft, [String? id]) {
+    if (draft.status == LiveBroadcastStatus.live &&
+        _churchBroadcasts(churchId).any(
+          (item) => item.id != id && item.status == LiveBroadcastStatus.live,
+        )) {
+      throw const HomeDataException('이미 방송 중인 예배가 있습니다. 기존 방송을 먼저 종료해주세요.');
+    }
   }
 
   WorshipSchedule _fixtureSchedule(String churchId) => WorshipSchedule(
@@ -148,7 +198,7 @@ class MockHomeRepository implements HomeRepository {
   }) {
     final title = draft.titleOverride?.trim().isNotEmpty == true
         ? draft.titleOverride!.trim()
-        : '${draft.customWorshipName ?? draft.worshipType.label} 생방송';
+        : draft.customWorshipName ?? draft.worshipType.label;
     return LiveBroadcast(
       id: id,
       churchId: churchId,

@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.core.exceptions import AuthenticationError
 from app.core.security import decode_token
 from app.models.user import User
+from app.services.operations import track_changes
 from app.repositories.user_repository import UserRepository
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
@@ -24,8 +25,9 @@ def get_current_user(
     except (KeyError, TypeError, ValueError) as exc:
         raise AuthenticationError("Invalid access token") from exc
     user = UserRepository(session).get_by_id(user_id)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or payload.get("auth_version", 0) != user.auth_version:
         raise AuthenticationError("Invalid access token")
+    track_changes(session, user.id)
     return user
 
 

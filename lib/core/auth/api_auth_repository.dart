@@ -1,12 +1,50 @@
+import 'dart:async';
+import '../../features/notifications/notifications.dart';
 import '../../shared/models/user.dart';
 import '../network/api_client.dart';
 import '../network/api_model_mapper.dart';
 import 'auth_repository.dart';
 
-class ApiAuthRepository implements AuthRepository {
+class ApiAuthRepository implements AccountRepository, PasswordResetRepository {
+  @override
+  Future<String> issueReset(
+    String identifier,
+    String name,
+    String currentPassword,
+  ) async {
+    final result = await client.post(
+      '/api/v1/auth/password-reset/issue',
+      body: {
+        'identifier': identifier,
+        'name': name,
+        'current_password': currentPassword,
+      },
+    );
+    return result['code'] as String;
+  }
+
+  @override
+  Future<void> completeReset(
+    String identifier,
+    String code,
+    String newPassword,
+  ) async {
+    await client.request(
+      'POST',
+      '/api/v1/auth/password-reset/complete',
+      authenticated: false,
+      body: {
+        'identifier': identifier,
+        'code': code,
+        'new_password': newPassword,
+      },
+    );
+  }
+
   ApiAuthRepository(this.client);
 
   final ApiClient client;
+  late final notifications = Notifications(client);
   AppUser? _currentUser;
 
   @override
@@ -22,7 +60,7 @@ class ApiAuthRepository implements AuthRepository {
       return await _loadCurrentUser();
     } on ApiException catch (error) {
       if (error.statusCode == 401) {
-        await client.tokenStore.clear();
+        await client.clearSession();
         return null;
       }
       rethrow;
@@ -84,12 +122,51 @@ class ApiAuthRepository implements AuthRepository {
         .map((item) => ApiModelMapper.membership(item, userId: user.id))
         .toList(growable: false);
     _currentUser = ApiModelMapper.user(userJson, memberships: memberships);
+    unawaited(notifications.sync(user.id));
     return _currentUser!;
   }
 
   @override
+  Future<AppUser> updateProfile({
+    required String name,
+    required String? email,
+    required String? phone,
+    required String currentPassword,
+  }) async {
+    final json = await client.request(
+      'PUT',
+      '/api/v1/users/me',
+      body: {
+        'name': name,
+        'email': email,
+        'phone': phone,
+        'current_password': currentPassword,
+      },
+    );
+    final user = ApiModelMapper.user(
+      json,
+      memberships: _currentUser?.memberships ?? const [],
+    );
+    if (_currentUser?.id == user.id) _currentUser = user;
+    return user;
+  }
+
+  @override
+  Future<void> changePassword(
+    String currentPassword,
+    String newPassword,
+  ) async {
+    await client.request(
+      'PUT',
+      '/api/v1/users/me/password',
+      body: {'current_password': currentPassword, 'new_password': newPassword},
+    );
+  }
+
+  @override
   Future<void> signOut() async {
+    await notifications.logout();
     _currentUser = null;
-    await client.tokenStore.clear();
+    await client.clearSession();
   }
 }

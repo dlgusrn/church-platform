@@ -17,6 +17,7 @@ class ChurchMembership {
     this.excludedPermissions = const {},
     this.resolvedPermissions,
     this.approvedAt,
+    this.applicantDisplayName,
     this.applicantName,
     this.applicantLoginId,
   });
@@ -31,6 +32,7 @@ class ChurchMembership {
   final Set<AppPermission>? resolvedPermissions;
   final DateTime requestedAt;
   final DateTime? approvedAt;
+  final String? applicantDisplayName;
   final String? applicantName;
   final String? applicantLoginId;
 
@@ -49,6 +51,8 @@ class ChurchMembership {
   }
 
   ChurchMembership copyWith({
+    String? applicantName,
+    String? applicantLoginId,
     MembershipStatus? status,
     AppRole? role,
     Set<AppPermission>? addedPermissions,
@@ -66,8 +70,9 @@ class ChurchMembership {
     resolvedPermissions: resolvedPermissions ?? this.resolvedPermissions,
     requestedAt: requestedAt,
     approvedAt: approvedAt ?? this.approvedAt,
-    applicantName: applicantName,
-    applicantLoginId: applicantLoginId,
+    applicantDisplayName: applicantDisplayName,
+    applicantName: applicantName ?? this.applicantName,
+    applicantLoginId: applicantLoginId ?? this.applicantLoginId,
   );
 }
 
@@ -77,11 +82,15 @@ class AppUser {
     required this.name,
     required this.loginId,
     required this.memberships,
+    this.displayName,
+    this.isPlatformAdmin = false,
     this.email,
     this.phone,
   });
   final String id;
   final String name;
+  final String? displayName;
+  final bool isPlatformAdmin;
   final String loginId;
   final String? email;
   final String? phone;
@@ -93,7 +102,9 @@ class AppUser {
   AppUser copyWith({List<ChurchMembership>? memberships}) => AppUser(
     id: id,
     name: name,
+    displayName: displayName,
     loginId: loginId,
+    isPlatformAdmin: isPlatformAdmin,
     email: email,
     phone: phone,
     memberships: memberships ?? this.memberships,

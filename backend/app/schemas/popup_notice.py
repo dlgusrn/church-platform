@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from typing import Self
 
+from app.schemas.notice_audience import NoticeAudience
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
 
@@ -39,10 +40,12 @@ class _PopupNoticeFields(BaseModel):
 
 
 class PopupNoticeCreateRequest(_PopupNoticeFields):
+    audience: NoticeAudience | None = None
     is_active: bool = False
 
 
 class PopupNoticeUpdateRequest(BaseModel):
+    audience: NoticeAudience | None = None
     model_config = ConfigDict(extra="forbid")
 
     title: str | None = Field(default=None, min_length=1, max_length=200)
@@ -86,6 +89,7 @@ class PopupNoticeImageResponse(BaseModel):
 
 
 class PopupNoticeResponse(BaseModel):
+    audience: NoticeAudience | None = None
     id: int
     church_id: int
     author_membership_id: int

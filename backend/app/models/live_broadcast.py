@@ -46,6 +46,7 @@ class LiveBroadcast(TimestampMixin, Base):
         default=LiveBroadcastStatus.SCHEDULED,
         server_default=LiveBroadcastStatus.SCHEDULED.value,
     )
+    run_number: Mapped[int] = mapped_column(default=0, server_default="0")
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

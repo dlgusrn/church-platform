@@ -3,11 +3,10 @@ from typing import Self
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 
-class RegisterRequest(BaseModel):
+class AccountFields(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     email: EmailStr | None = None
     phone: str | None = Field(default=None, min_length=8, max_length=32)
-    password: str = Field(min_length=8, max_length=128)
 
     @field_validator("name")
     @classmethod
@@ -33,6 +32,21 @@ class RegisterRequest(BaseModel):
         return self
 
 
+class RegisterRequest(AccountFields):
+    password: str = Field(min_length=8, max_length=128)
+
+
+class ProfileUpdate(AccountFields):
+    email: EmailStr | None
+    phone: str | None = Field(min_length=8, max_length=32)
+    current_password: str = Field(min_length=1, max_length=128, repr=False)
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128, repr=False)
+    new_password: str = Field(min_length=8, max_length=128, repr=False)
+
+
 class LoginRequest(BaseModel):
     identifier: str = Field(min_length=1, max_length=320)
     password: str = Field(min_length=1, max_length=128)
@@ -46,3 +60,15 @@ class TokenResponse(BaseModel):
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
+
+
+class IssueResetRequest(BaseModel):
+    identifier: str = Field(min_length=1, max_length=320)
+    name: str = Field(min_length=1, max_length=100)
+    current_password: str = Field(min_length=1, max_length=128, repr=False)
+
+
+class CompleteResetRequest(BaseModel):
+    identifier: str = Field(min_length=1, max_length=320)
+    code: str = Field(min_length=1, max_length=64, repr=False)
+    new_password: str = Field(min_length=8, max_length=128, repr=False)

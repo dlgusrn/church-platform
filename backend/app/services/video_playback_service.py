@@ -12,7 +12,7 @@ import httpx
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.services.nas_settings import get_settings
 from app.core.exceptions import AuthenticationError, ForbiddenError, NotFoundError, RequestValidationError
 from app.core.security import create_video_playback_token, decode_token
 from app.models.enums import MembershipStatus
@@ -99,11 +99,15 @@ class VideoPlaybackService:
 
     async def stream_prepared(
         self, descriptor: PlaybackStreamDescriptor, *, range_header: str | None, method: str,
+        connection: dict | None = None,
     ) -> StreamingResponse:
         """Stream an already-authorized descriptor without touching the DB session."""
         self.validate_range(range_header)
         logger.debug("[PLAYBACK] range=%s", "yes" if range_header else "no")
-        client = self._download_client_for_source_ref(descriptor.source_ref)
+        client = (self.download_client_factory(
+            connection["base_url"], connection["username"], connection["password"],
+            verify=get_settings().synology_tls_verify, shared=True,
+        ) if connection else self._download_client_for_source_ref(descriptor.source_ref))
         try:
             await client.connect()
             upstream = await client.open_download(
@@ -151,7 +155,7 @@ class VideoPlaybackService:
 
     def _require_playable(self, church_id: int, video_id: int, user_id: int) -> Video:
         membership = self.videos.memberships.get_by_user_and_church(user_id, church_id)
-        if membership is None or membership.status is not MembershipStatus.APPROVED:
+        if membership is None or membership.access_status is not MembershipStatus.APPROVED:
             raise ForbiddenError("Approved church membership required")
         video = self.videos._video_or_raise(church_id, video_id)
         if not video.is_published and not self.videos._has_manage_permission(church_id, user_id):
@@ -162,7 +166,7 @@ class VideoPlaybackService:
 
     def _download_client(self) -> SynologyDownloadClient:
         settings = get_settings()
-        if not all((settings.synology_base_url, settings.synology_username, settings.synology_password, settings.synology_video_root)):
+        if not all((settings.synology_base_url, settings.synology_username, settings.synology_password)):
             raise PlaybackUpstreamError(503)
         return self.download_client_factory(
             settings.synology_base_url,

@@ -1,17 +1,79 @@
+import '../../notices/presentation/notice_read.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../video/presentation/video_screen.dart';
 
 import '../../../app/app_scope.dart';
+import '../../../core/auth/api_auth_repository.dart';
+import '../../notifications/notifications.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
-import '../../../shared/widgets/overflow_only_scroll_physics.dart';
 import '../../live/presentation/live_entry.dart';
 import '../../notices/domain/notice_models.dart';
 import '../../notices/presentation/notice_detail_screen.dart';
 import '../../notices/presentation/notices_screen.dart';
 import '../domain/home_models.dart';
 
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key, this.onOpenVideo});
+  final ValueChanged<Widget?>? onOpenVideo;
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  void openVideo([Widget? detail]) {
+    final open = widget.onOpenVideo;
+    if (open != null) return open(detail);
+    Navigator.push(context, MaterialPageRoute(
+      builder: (_) => detail ?? const VideoScreen(),
+    ));
+  }
+
+  Timer? timer;
+  Timer? popupTimer;
+  bool foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    popupTimer = Timer.periodic(const Duration(seconds: 30), (poll) {
+      if (foreground && mounted && ModalRoute.of(context)?.isCurrent == true) {
+        final state = AppScope.of(context);
+        if (poll.tick % 10 == 0 && !state.home.loading('videos')) {
+          state.refreshVideos();
+        }
+        state
+          ..refreshPopup()
+          ..refreshRecentNotices();
+      }
+    });
+    timer = Timer.periodic(livePollInterval, (_) {
+      if (foreground && mounted && ModalRoute.of(context)?.isCurrent == true) {
+        final state = AppScope.of(context);
+        state.refreshLive();
+        if (state.home.videosPending && !state.home.loading('videos')) {
+          state.refreshVideos();
+        }
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+    if (foreground && mounted) AppScope.of(context).refreshHomeAndMembership();
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    popupTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
 
   @override
   Widget build(BuildContext context) {
@@ -20,51 +82,89 @@ class HomeScreen extends StatelessWidget {
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: CustomScrollView(
-          physics: const OverflowOnlyScrollPhysics(),
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.pageHorizontal,
-                AppSpacing.md,
-                AppSpacing.pageHorizontal,
-                36,
-              ),
-              sliver: SliverList.list(
-                children: [
-                  _HomeHeader(
-                    churchName: state.currentChurchMembership!.church.name,
-                    canSwitch: state.approvedMemberships.length > 1,
-                    onSwitch: state.requestChurchSelection,
-                  ),
-                  const SizedBox(height: AppSpacing.xl),
-                  if (state.homeError != null)
-                    _HomeError(onRetry: state.reloadHome)
-                  else if (content == null)
-                    const _HomeLoading()
-                  else ...[
-                    if (content.live case final live? when live.isLive)
-                      LiveCard(
-                        live: live,
-                        onTap: () => LiveEntry.open(context, live),
-                      )
+        child: RefreshIndicator(
+          onRefresh: state.refreshHomeAndMembership,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.pageHorizontal,
+                  AppSpacing.md,
+                  AppSpacing.pageHorizontal,
+                  36,
+                ),
+                sliver: SliverList.list(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _HomeHeader(
+                            churchName: state.currentChurchMembership!.church.name,
+                            canSwitch: state.approvedMemberships.length > 1,
+                            onSwitch: state.requestChurchSelection,
+                          ),
+                        ),
+                        if (state.authRepository case final ApiAuthRepository account)
+                          IconButton(
+                            tooltip: '알림함',
+                            icon: const Icon(Icons.notifications_outlined),
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => InboxScreen(service: account.notifications),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.xl),
+                    if (state.homeError != null)
+                      _HomeError(section: 'LIVE 방송', onRetry: state.refreshLive)
+                    else if (content == null || (content.live == null && state.home.loading('live')))
+                      const _HomeLoading()
+                    else if (content.live case final live? when live.isLive)
+                      LiveCard(live: live, onTap: () => LiveEntry.open(context, live))
                     else
                       const LiveEmptyCard(),
                     const SizedBox(height: AppSpacing.sectionGap),
-                    WorshipScheduleCard(schedules: content.orderedSchedules),
+                    if (state.home.errors.containsKey('schedules'))
+                      _HomeError(section: '예배 일정', onRetry: state.reloadHome)
+                    else if (state.home.loading('schedules'))
+                      const _HomeLoading()
+                    else if (content != null)
+                      WorshipScheduleCard(schedules: content.orderedSchedules),
                     if (state.has(AppPermission.noticeView)) ...[
                       const SizedBox(height: AppSpacing.sectionGap),
-                      RecentNoticesSection(notices: state.homeNotices),
+                      if (state.home.errors.containsKey('notices'))
+                        _HomeError(section: '공지사항', onRetry: state.reloadHome)
+                      else
+                        RecentNoticesSection(notices: state.homeNotices),
                     ],
-                    if (state.has(AppPermission.vodView)) ...[
+                    if (state.hasAny(videoNavigationPermissions)) ...[
                       const SizedBox(height: AppSpacing.sectionGap),
-                      RecentVideosSection(videos: content.recentVideos),
+                      HomeSectionHeader(
+                        title: '최근 영상',
+                        action: TextButton(
+                          onPressed: () => openVideo(),
+                          child: const Text('전체보기'),
+                        ),
+                      ),
+                      if (state.home.errors.containsKey('videos'))
+                        _HomeError(section: '최근 영상', onRetry: state.reloadHome)
+                      else if ((state.home.loading('videos') || state.home.videosPending) &&
+                          state.home.videos?.isNotEmpty != true)
+                        const _HomeLoading()
+                      else if (state.home.videos?.isNotEmpty != true)
+                        const _SectionEmptyState(message: '최근 영상이 없습니다.')
+                      else
+                        for (final video in state.home.videos!)
+                          VideoCard(video: video, onTap: () => openVideo(VideoDetail(video: video))),
                     ],
                   ],
-                ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -374,7 +474,7 @@ class RecentNoticesSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       HomeSectionHeader(
         title: '최근 공지사항',
@@ -438,91 +538,13 @@ class _NoticeItem extends StatelessWidget {
             color: AppColors.primary,
           )
         : null,
-    title: Text(notice.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+    title: NoticeTitle(notice),
     subtitle: Text(
       notice.isPinned ? '고정 · ${notice.listDate}' : notice.listDate,
     ),
     trailing: const Icon(
       Icons.chevron_right_rounded,
       color: AppColors.textSecondary,
-    ),
-  );
-}
-
-class RecentVideosSection extends StatelessWidget {
-  const RecentVideosSection({super.key, required this.videos});
-
-  final List<RecentVideo> videos;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const HomeSectionHeader(title: '최근 영상'),
-      const SizedBox(height: AppSpacing.sm),
-      if (videos.isEmpty)
-        const _SectionEmptyState(message: '등록된 최근 영상이 없습니다.')
-      else
-        Card(
-          child: Column(
-            children: [
-              for (var index = 0; index < videos.length; index++) ...[
-                RecentVideoItem(video: videos[index]),
-                if (index < videos.length - 1) const Divider(height: 1),
-              ],
-            ],
-          ),
-        ),
-    ],
-  );
-}
-
-class RecentVideoItem extends StatelessWidget {
-  const RecentVideoItem({super.key, required this.video});
-
-  final RecentVideo video;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(AppSpacing.lg),
-    child: Row(
-      children: [
-        Container(
-          width: 96,
-          height: 60,
-          decoration: const BoxDecoration(
-            color: AppColors.surfaceMuted,
-            borderRadius: BorderRadius.all(AppRadii.small),
-          ),
-          child: const Icon(
-            Icons.play_arrow_rounded,
-            color: AppColors.primary,
-            size: 30,
-          ),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                video.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                '${video.publishedAt.year}.${video.publishedAt.month.toString().padLeft(2, '0')}.${video.publishedAt.day.toString().padLeft(2, '0')} · ${video.duration}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-          ),
-        ),
-      ],
     ),
   );
 }
@@ -538,7 +560,9 @@ class _HomeLoading extends StatelessWidget {
 }
 
 class _HomeError extends StatelessWidget {
-  const _HomeError({required this.onRetry});
+  const _HomeError({required this.section, required this.onRetry});
+
+  final String section;
 
   final Future<void> Function() onRetry;
 
@@ -550,7 +574,7 @@ class _HomeError extends StatelessWidget {
         const Icon(Icons.cloud_off_outlined, color: AppColors.textSecondary),
         const SizedBox(height: AppSpacing.md),
         Text(
-          '홈 정보를 불러오지 못했습니다.',
+          '$section 정보를 불러오지 못했습니다.',
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyMedium,
         ),

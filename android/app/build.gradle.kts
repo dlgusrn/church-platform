@@ -47,3 +47,12 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+if (file("google-services.json").isFile) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
+dependencies {
+    implementation("androidx.media3:media3-ui:1.9.2")
+    implementation("com.google.firebase:firebase-messaging:24.1.2")
+}

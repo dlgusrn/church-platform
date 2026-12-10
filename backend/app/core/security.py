@@ -10,7 +10,7 @@ from pwdlib import PasswordHash
 from app.core.config import get_settings
 from app.core.exceptions import AuthenticationError
 
-TokenType = Literal["access", "refresh", "video_playback"]
+TokenType = Literal["access", "refresh", "video_playback", "audio_playback", "nas_playback"]
 _password_hash = PasswordHash.recommended()
 
 
@@ -34,19 +34,27 @@ def _create_token(
     token_type: TokenType,
     expires_delta: timedelta,
     *,
+    auth_version: int = 0,
     secret_key: str | None = None,
     algorithm: str | None = None,
     now: datetime | None = None,
+    nas_scope: list | None = None,
+    audio_scope: tuple[int, int, bool] | None = None,
 ) -> str:
     settings = None if secret_key is not None and algorithm is not None else get_settings()
     issued_at = now or datetime.now(UTC)
     payload: dict[str, Any] = {
         "sub": str(subject),
         "type": token_type,
+        "auth_version": auth_version,
         "iat": issued_at,
         "exp": issued_at + expires_delta,
         "jti": str(uuid4()),
     }
+    if nas_scope is not None:
+        payload["nas_scope"] = nas_scope
+    if audio_scope is not None:
+        payload["audio_scope"] = list(audio_scope)
     return jwt.encode(
         payload,
         secret_key or settings.jwt_secret_key,  # type: ignore[union-attr]
@@ -57,25 +65,27 @@ def _create_token(
 def create_access_token(
     subject: int | str,
     *,
+    auth_version: int = 0,
     secret_key: str | None = None,
     algorithm: str | None = None,
     expires_delta: timedelta | None = None,
 ) -> str:
     settings = get_settings() if expires_delta is None else None
     expiry = expires_delta or timedelta(minutes=settings.jwt_access_token_expire_minutes)
-    return _create_token(subject, "access", expiry, secret_key=secret_key, algorithm=algorithm)
+    return _create_token(subject, "access", expiry, auth_version=auth_version, secret_key=secret_key, algorithm=algorithm)
 
 
 def create_refresh_token(
     subject: int | str,
     *,
+    auth_version: int = 0,
     secret_key: str | None = None,
     algorithm: str | None = None,
     expires_delta: timedelta | None = None,
 ) -> str:
     settings = get_settings() if expires_delta is None else None
     expiry = expires_delta or timedelta(days=settings.jwt_refresh_token_expire_days)
-    return _create_token(subject, "refresh", expiry, secret_key=secret_key, algorithm=algorithm)
+    return _create_token(subject, "refresh", expiry, auth_version=auth_version, secret_key=secret_key, algorithm=algorithm)
 
 
 def create_video_playback_token(
@@ -124,3 +134,8 @@ def decode_token(
     if payload.get("type") != expected_type:
         raise AuthenticationError("Invalid token type")
     return payload
+
+def create_audio_playback_token(user_id: int, auth_version: int, church_id: int,
+                                item_id: int, manage: bool) -> str:
+    return _create_token(user_id, "audio_playback", timedelta(hours=3),
+                         auth_version=auth_version, audio_scope=(church_id, item_id, manage))

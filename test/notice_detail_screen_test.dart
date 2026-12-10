@@ -10,7 +10,7 @@ import 'package:church_app/features/home/data/mock_home_repository.dart';
 import 'package:church_app/features/live/data/mock_live_access_service.dart';
 import 'package:church_app/features/notices/data/notice_repository.dart';
 import 'package:church_app/features/notices/domain/notice_models.dart';
-import 'package:church_app/features/notices/presentation/notice_detail_screen.dart';
+import 'package:church_app/features/notices/presentation/notices_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -36,9 +36,11 @@ void main() {
     await tester.pumpWidget(
       AppScope(
         state: state,
-        child: const MaterialApp(home: NoticeDetailScreen(noticeId: '1')),
+        child: const MaterialApp(home: NoticesScreen()),
       ),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('기존 제목'));
     await tester.pumpAndSettle();
     expect(repository.detailFetches, 1);
     await tester.tap(find.byIcon(Icons.edit_outlined));
@@ -54,10 +56,34 @@ void main() {
     expect(find.text('수정 본문'), findsOneWidget);
     expect(find.text('고정'), findsOneWidget);
     expect(repository.detailFetches, 1);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('수정 제목'), findsOneWidget);
+    expect(find.text('기존 제목'), findsNothing);
+    expect(find.text('고정'), findsOneWidget);
+    await tester.tap(find.text('수정 제목'));
+    await tester.pumpAndSettle();
+    await repository.updateNotice(
+      'sky-gate',
+      '1',
+      const NoticeDraft(title: '다른 기기에서 수정', content: '변경', isPinned: false),
+    );
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(find.text('다른 기기에서 수정'), findsOneWidget);
+    repository.failure = 503;
+    await tester.pump(const Duration(seconds: 30));
+    expect(find.text('다른 기기에서 수정'), findsOneWidget);
+    repository.failure = 404;
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(find.text('더 이상 볼 수 없는 공지입니다.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }
 
 class _RecordingNoticeRepository implements NoticeRepository {
+  int? failure;
   int detailFetches = 0;
   Notice _notice = _noticeOf();
   @override
@@ -65,6 +91,8 @@ class _RecordingNoticeRepository implements NoticeRepository {
   @override
   Future<Notice> getNotice(String churchId, String noticeId) async {
     detailFetches++;
+    if (failure != null)
+      throw NoticeDataException("조회 실패", statusCode: failure);
     return _notice;
   }
 

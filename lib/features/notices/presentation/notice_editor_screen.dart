@@ -1,3 +1,5 @@
+import '../../../shared/models/notice_audience.dart';
+import '../../../shared/widgets/notice_audience_field.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
@@ -15,6 +17,7 @@ class _NoticeEditorScreenState extends State<NoticeEditorScreen> {
   late final TextEditingController _title;
   late final TextEditingController _content;
   late bool _pinned;
+  late NoticeAudience? _audience = widget.notice?.audience;
   bool _saving = false;
   String? _error;
   @override
@@ -45,6 +48,7 @@ class _NoticeEditorScreenState extends State<NoticeEditorScreen> {
     try {
       final savedNotice = await AppScope.of(context).saveNotice(
         NoticeDraft(
+          audience: _audience,
           title: _title.text.trim(),
           content: _content.text.trim(),
           isPinned: _pinned,
@@ -101,6 +105,10 @@ class _NoticeEditorScreenState extends State<NoticeEditorScreen> {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xl),
+                NoticeAudienceEditor(
+                  value: _audience,
+                  onChanged: _saving ? null : (value) => setState(() => _audience = value),
+                ),
                 _PinnedSetting(
                   value: _pinned,
                   enabled: !_saving,

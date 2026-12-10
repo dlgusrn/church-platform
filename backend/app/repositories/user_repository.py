@@ -11,6 +11,9 @@ class UserRepository:
     def get_by_id(self, user_id: int) -> User | None:
         return self.session.get(User, user_id)
 
+    def lock(self, user_id: int) -> User | None:
+        return self.session.get(User, user_id, populate_existing=True, with_for_update=True)
+
     def get_by_email(self, email: str) -> User | None:
         return self.session.scalar(select(User).where(User.email == email))
 

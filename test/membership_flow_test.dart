@@ -1,3 +1,5 @@
+import 'package:church_app/core/auth/last_church_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:church_app/app/app_state.dart';
 import 'package:church_app/app/app_scope.dart';
 import 'package:church_app/app/app.dart';
@@ -8,6 +10,7 @@ import 'package:church_app/core/navigation/app_destination.dart';
 import 'package:church_app/core/permission/app_permission.dart';
 import 'package:church_app/core/permission/effective_permission.dart';
 import 'package:church_app/core/permission/mock_role_repository.dart';
+import 'package:church_app/features/church/presentation/membership_admin_screen.dart';
 import 'package:church_app/features/church/data/membership_repository.dart';
 import 'package:church_app/features/church/data/mock_church_repository.dart';
 import 'package:church_app/features/church/data/mock_membership_repository.dart';
@@ -33,6 +36,17 @@ class CountingHomeRepository extends MockHomeRepository {
   }
 }
 
+class _RetryAuth extends MockAuthRepository {
+  _RetryAuth(super.store);
+  int attempts = 0;
+
+  @override
+  Future<AppUser?> restoreSession() async {
+    if (++attempts == 1) throw AuthException('일시적인 연결 오류');
+    return store.userById('user-a');
+  }
+}
+
 class RestoringMockAuthRepository extends MockAuthRepository {
   RestoringMockAuthRepository(super.store, this.userId);
 
@@ -55,13 +69,197 @@ createFixture() {
       membershipRepository: MockMembershipRepository(store),
       roleRepository: MockRoleRepository(store),
       homeRepository: home,
-      liveAccessService: MockLiveAccessService(),
+      liveAccessService: home.liveAccess,
       noticeRepository: MockNoticeRepository(),
     ),
   );
 }
 
 void main() {
+  testWidgets('복원 실패 화면에서 재시도하면 로그인 입력 없이 교회 선택으로 이동한다', (tester) async {
+    final store = MockAppDataStore();
+    final auth = _RetryAuth(store);
+    final home = CountingHomeRepository();
+    final state = AppState(
+      authRepository: auth,
+      churchRepository: MockChurchRepository(store),
+      membershipRepository: MockMembershipRepository(store),
+      roleRepository: MockRoleRepository(store),
+      homeRepository: home,
+      liveAccessService: home.liveAccess,
+      noticeRepository: MockNoticeRepository(),
+    );
+    await state.restoreSession();
+    await tester.pumpWidget(ChurchApp(appState: state));
+    await tester.pumpAndSettle();
+    expect(find.text('일시적인 연결 오류'), findsOneWidget);
+    await tester.tap(find.text('다시 시도'));
+    await tester.pumpAndSettle();
+    expect(auth.attempts, 2);
+    expect(state.status, AppSessionStatus.selectingChurch);
+    expect(state.currentUser?.id, 'user-a');
+  });
+
+  test('자동 로그인은 마지막 승인 교회를 복원하고 다른 계정과 서버를 구분한다', () async {
+    SharedPreferences.setMockInitialValues({});
+    const last = LastChurchStore('local');
+    final store = MockAppDataStore();
+    AppState launch() {
+      final home = CountingHomeRepository();
+      return AppState(
+        authRepository: RestoringMockAuthRepository(store, 'user-a'),
+        lastChurchStore: last,
+        churchRepository: MockChurchRepository(store),
+        membershipRepository: MockMembershipRepository(store),
+        roleRepository: MockRoleRepository(store),
+        homeRepository: home,
+        liveAccessService: home.liveAccess,
+        noticeRepository: MockNoticeRepository(),
+      );
+    }
+    final first = launch();
+    await first.restoreSession();
+    expect(first.status, AppSessionStatus.selectingChurch);
+    final selected = first.currentUser!.approvedMemberships.last;
+    await first.activateChurch(selected);
+    final next = launch();
+    await next.restoreSession();
+    expect(next.status, AppSessionStatus.authenticated);
+    expect(next.activeMembership?.id, selected.id);
+    expect(await last.read('user-c'), isNull);
+    expect(await const LastChurchStore('other').read('user-a'), isNull);
+    await last.remember('user-a', 'no-longer-approved');
+    final fallback = launch();
+    await fallback.restoreSession();
+    expect(fallback.status, AppSessionStatus.selectingChurch);
+    expect(fallback.activeMembership, isNull);
+  });
+
+  testWidgets('소속 해제는 확인 후에만 처리하고 검색 목록을 갱신한다', (tester) async {
+    final f = createFixture();
+    final admin = f.store.userById('user-c')!;
+    f.state
+      ..currentUser = admin
+      ..activeMembership = admin.approvedMemberships.first
+      ..status = AppSessionStatus.authenticated;
+    for (final permission in [AppPermission.memberView, AppPermission.memberManage]) {
+      if (!f.state.has(permission)) f.state.toggleRuntimePermission(permission);
+    }
+    await tester.pumpWidget(AppScope(
+      state: f.state,
+      child: const MaterialApp(home: MembershipAdminScreen()),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('회원 관리'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(
+      of: find.widgetWithText(ListTile, '직원 관리자 (나)'),
+      matching: find.byTooltip('회원 관리 메뉴'),
+    ), findsNothing);
+    await tester.enterText(find.byType(TextField), 'member@');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    for (final choice in ['취소', '소속 해제']) {
+      await tester.tap(find.byTooltip('회원 관리 메뉴'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('소속 해제'));
+      await tester.pumpAndSettle();
+      expect(find.text('교회 소속 해제'), findsOneWidget);
+      expect(f.store.userById('user-b')!.approvedMemberships, isNotEmpty);
+      await tester.tap(find.text(choice));
+      await tester.pumpAndSettle();
+    }
+    expect(f.store.userById('user-b')!.approvedMemberships, isEmpty);
+    expect(find.byTooltip('회원 관리 메뉴'), findsNothing);
+    expect(find.text('member@'), findsOneWidget);
+  });
+
+  testWidgets('회원 검색 후 역할 변경 시 개인 권한 유지 및 본인 수정 방지', (tester) async {
+    final f = createFixture();
+    final admin = f.store.userById('user-c')!;
+    f.state
+      ..currentUser = admin
+      ..activeMembership = admin.approvedMemberships.first
+      ..status = AppSessionStatus.authenticated;
+    for (final p in [
+      AppPermission.memberView,
+      AppPermission.memberManage,
+      AppPermission.roleView,
+      AppPermission.permissionManage,
+    ]) {
+      f.state.toggleRuntimePermission(p);
+    }
+    final member = f.store.userById('user-b')!.approvedMemberships.single;
+    await f.state.membershipRepository.updatePermissions(
+      churchId: member.church.id,
+      membershipId: member.id,
+      role: MockAppDataStore.memberRole,
+      addedPermissions: {AppPermission.noticeCreate},
+      excludedPermissions: {AppPermission.vodView},
+    );
+    await tester.pumpWidget(
+      AppScope(
+        state: f.state,
+        child: const MaterialApp(home: MembershipAdminScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('회원 관리'));
+    await tester.pumpAndSettle();
+    final own = tester.widget<ListTile>(
+      find.widgetWithText(ListTile, '직원 관리자 (나)'),
+    );
+    expect(own.onTap, isNull);
+    await tester.enterText(find.byType(TextField), 'member@');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('직원 관리자 (나)'), findsNothing);
+    await tester.tap(find.text('일반 성도'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('성도').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('직원').last);
+    await tester.pumpAndSettle();
+    final save = find.text('권한 저장');
+    await tester.scrollUntilVisible(
+      save,
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    final updated = f.store.userById('user-b')!.approvedMemberships.single;
+    expect(updated.roleName, '직원');
+    expect(updated.addedPermissions, contains(AppPermission.noticeCreate));
+    expect(updated.excludedPermissions, contains(AppPermission.vodView));
+    expect(find.textContaining('member@church.app\n직원'), findsOneWidget);
+    expect(f.state.activeMembership?.userId, admin.id);
+  });
+
+  test('홈 새로고침은 로그인 상태에서 변경된 역할과 메뉴 권한을 반영한다', () async {
+    final f = createFixture();
+    await f.state.signIn(loginId: 'member@church.app', password: 'test1234');
+    final member = f.state.activeMembership!;
+    for (final role in [
+      MockAppDataStore.staffRole,
+      MockAppDataStore.memberRole,
+    ]) {
+      await f.state.membershipRepository.updatePermissions(
+        churchId: member.church.id,
+        membershipId: member.id,
+        role: role,
+      );
+      await f.state.refreshHomeAndMembership();
+      expect(f.state.activeMembership?.roleName, role.name);
+      expect(
+        f.state.has(AppPermission.scheduleView),
+        role == MockAppDataStore.staffRole,
+      );
+    }
+  });
+
   test('Case 1: 회원가입 후 교회 가입 신청은 pending과 빈 Permission으로 생성된다', () async {
     final fixture = createFixture();
     expect(
@@ -134,7 +332,7 @@ void main() {
     expect(
       NavigationPolicy.available(fixture.state.effectivePermissions)
           .map((item) => item.label),
-      ['홈', '영상', '더보기'],
+      ['홈', '영상', '음성', '더보기'],
     );
   });
 
@@ -142,11 +340,16 @@ void main() {
     tester,
   ) async {
     final fixture = createFixture();
-    await fixture.state.register(
-      name: '승인 화면 테스트',
-      loginId: 'approval-screen@test.app',
-      password: '123456',
+    // Registration uses a real delay in the mock. Finish setup outside the
+    // widget clock so the test does not depend on the simulated latency.
+    final registered = await tester.runAsync(
+      () => fixture.state.register(
+        name: '승인 화면 테스트',
+        loginId: 'approval-screen@test.app',
+        password: '123456',
+      ),
     );
+    expect(registered, isTrue);
     final pending = await fixture.state.requestJoin(
       fixture.state.churches.first,
       onboarding: true,
@@ -175,7 +378,81 @@ void main() {
     expect(find.text('홈'), findsOneWidget);
     expect(find.text('영상'), findsOneWidget);
     expect(find.text('더보기'), findsOneWidget);
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  testWidgets('승인 대기 중 방송 비밀번호 화면을 열고 신청을 유지한 채 로그아웃한다', (tester) async {
+    final fixture = createFixture();
+    await tester.runAsync(
+      () => fixture.state.register(
+        name: '대기 테스트',
+        loginId: 'pending-live@test.app',
+        password: '123456',
+      ),
+    );
+    final pending = await fixture.state.requestJoin(
+      fixture.state.churches.first,
+      onboarding: true,
+    );
+    await fixture.state.liveAccessService.setPassword(
+      pending!.church.id,
+      '012345',
+    );
+    await tester.pumpWidget(ChurchApp(appState: fixture.state));
+    await tester.tap(find.text('생방송 입장'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(find.text('방송 입장'), findsOneWidget);
+    expect(fixture.state.activeMembership, isNull);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('로그아웃'));
+    await tester.pumpAndSettle();
+    expect(fixture.state.status, AppSessionStatus.signedOut);
+    expect(
+      fixture.store.userById(pending.userId)!.memberships.single.status,
+      MembershipStatus.pending,
+    );
   });
+
+  for (final status in [LiveBroadcastStatus.ended, LiveBroadcastStatus.live]) {
+    testWidgets('승인 대기 중 비밀번호 없는 방송($status)은 입장할 수 없다', (tester) async {
+      final fixture = createFixture();
+      await tester.runAsync(
+        () => fixture.state.register(
+          name: '대기 테스트',
+          loginId: 'pending-check-live@test.app',
+          password: '123456',
+        ),
+      );
+      final church = fixture.state.churches.first;
+      await fixture.state.requestJoin(church, onboarding: true);
+      final live = (await fixture.home.getLiveBroadcasts(church.id)).single;
+      await fixture.home.updateLiveBroadcast(
+        church.id,
+        live.id,
+        LiveBroadcastDraft(
+          broadcastDate: live.broadcastDate,
+          youtubeUrl: live.youtubeUrl,
+          status: status,
+          worshipType: live.worshipType,
+        ),
+      );
+      await tester.pumpWidget(ChurchApp(appState: fixture.state));
+      await tester.tap(find.text('생방송 입장'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          status == LiveBroadcastStatus.ended
+              ? '현재 진행 중인 생방송이 없습니다.'
+              : '기본 비밀번호가 설정되지 않았습니다. 관리자에게 문의해주세요.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('방송 입장'), findsNothing);
+      expect(fixture.state.status, AppSessionStatus.approvalPending);
+    });
+  }
 
   test('거절된 pending 회원은 가입 현황 화면으로 이동한다', () async {
     final fixture = createFixture();
@@ -284,7 +561,7 @@ void main() {
     );
   });
 
-  test('Case 3: 성도 Role 승인 후 live.access와 vod.view가 적용된다', () async {
+  test('Case 3: 성도 Role 승인 후 생방송, 영상, 공지 조회 권한이 적용된다', () async {
     final fixture = createFixture();
     final auth = MockAuthRepository(fixture.store);
     final repository = MockMembershipRepository(fixture.store);
@@ -308,6 +585,9 @@ void main() {
     expect(approved.effectivePermissions, {
       AppPermission.liveAccess,
       AppPermission.vodView,
+      AppPermission.mediaVideoView,
+      AppPermission.mediaAudioView,
+      AppPermission.noticeView,
     });
   });
 
@@ -357,7 +637,7 @@ void main() {
     expect(
       NavigationPolicy.available(fixture.state.effectivePermissions)
           .map((item) => item.label),
-      ['홈', '영상', '더보기'],
+      ['홈', '영상', '음성', '더보기'],
     );
   });
 
@@ -410,10 +690,11 @@ void main() {
     expect(find.text('교회 관리'), findsNothing);
     expect(find.text('예배 일정 관리'), findsNothing);
     expect(find.text('LIVE 방송 관리'), findsNothing);
-    expect(find.text('팝업공지 관리'), findsNothing);
+    expect(find.text('팝업 공지 관리'), findsNothing);
 
     fixture.state.toggleRuntimePermission(AppPermission.scheduleManage);
     await tester.pump();
+    expect(find.text('예배 관리'), findsOneWidget);
     expect(find.text('예배 일정 관리'), findsOneWidget);
     expect(find.text('LIVE 방송 관리'), findsNothing);
 
@@ -423,11 +704,11 @@ void main() {
 
     fixture.state.toggleRuntimePermission(AppPermission.popupNoticeManage);
     await tester.pump();
-    expect(find.text('팝업공지 관리'), findsOneWidget);
+    expect(find.text('팝업 공지 관리'), findsOneWidget);
 
     fixture.state.toggleRuntimePermission(AppPermission.popupNoticeManage);
     await tester.pump();
-    expect(find.text('팝업공지 관리'), findsNothing);
+    expect(find.text('팝업 공지 관리'), findsNothing);
 
     fixture.state.toggleRuntimePermission(AppPermission.scheduleManage);
     await tester.pump();
@@ -440,10 +721,12 @@ void main() {
     expect(find.text('교회 관리'), findsNothing);
   });
 
-  testWidgets('공지사항 메뉴는 notice.view 권한에 따라 노출된다', (tester) async {
+  testWidgets('공지 열람 권한이 있어도 더보기 일반 메뉴는 계정 관리만 표시한다', (tester) async {
     final fixture = createFixture();
     final user = fixture.store.userById('user-c')!;
-    final membershipWithoutNoticeView = user.approvedMemberships.last;
+    final membershipWithoutNoticeView = user.approvedMemberships.last.copyWith(
+      excludedPermissions: {AppPermission.noticeView},
+    );
     expect(
       membershipWithoutNoticeView.effectivePermissions.contains(
         AppPermission.noticeView,
@@ -465,7 +748,7 @@ void main() {
 
     fixture.state.toggleRuntimePermission(AppPermission.noticeView);
     await tester.pump();
-    expect(find.text('공지사항'), findsOneWidget);
+    expect(find.text('공지사항'), findsNothing);
   });
 
   testWidgets('live.access만으로는 교회 관리나 LIVE 관리 메뉴가 노출되지 않는다', (tester) async {
@@ -490,7 +773,38 @@ void main() {
     expect(find.text('교회 관리'), findsNothing);
   });
 
-  testWidgets('More의 교회 변경과 로그아웃은 기존 AppState flow를 호출한다', (tester) async {
+  for (final expired in [false, true]) {
+    final action = expired ? '세션 만료' : '로그아웃';
+    testWidgets('더보기에서 연 교회 가입 현황에서 $action 후 로그인 화면만 남는다', (tester) async {
+      final fixture = createFixture();
+      final user = fixture.store.userById('user-b')!;
+      fixture.state
+        ..currentUser = user
+        ..activeMembership = user.approvedMemberships.single
+        ..status = AppSessionStatus.authenticated;
+      await tester.pumpWidget(ChurchApp(appState: fixture.state));
+      await tester.tap(find.text('더보기').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('교회 가입 현황'));
+      await tester.pumpAndSettle();
+      expect(find.text('내 소속 교회'), findsOneWidget);
+      if (expired) {
+        await fixture.state.handleSessionExpired();
+      } else {
+        await tester.tap(find.text('로그아웃'));
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('내 소속 교회'), findsNothing);
+      expect(find.text('로그인'), findsOneWidget);
+      expect(
+        tester.state<NavigatorState>(find.byType(Navigator)).canPop(),
+        isFalse,
+      );
+    });
+  }
+
+  testWidgets('더보기에서 교회 변경을 숨기고 로그아웃을 유지한다', (tester) async {
     final fixture = createFixture();
     final user = fixture.store.userById('user-c')!;
     fixture.state
@@ -512,10 +826,9 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('교회 변경'));
-    expect(fixture.state.status, AppSessionStatus.selectingChurch);
-
-    fixture.state.status = AppSessionStatus.authenticated;
+    expect(find.text('교회 변경'),findsNothing);
+    expect(find.text('비밀번호 변경'),findsNothing);
+    await tester.ensureVisible(find.text('로그아웃'));
     await tester.tap(find.text('로그아웃'));
     await tester.pump();
     expect(fixture.state.status, AppSessionStatus.signedOut);
@@ -596,17 +909,44 @@ void main() {
       membershipId: pending.id,
       role: MockAppDataStore.memberRole,
       addedPermissions: {AppPermission.mediaAudioView},
-      excludedPermissions: {AppPermission.vodView},
+      excludedPermissions: {AppPermission.vodView, AppPermission.mediaVideoView},
     );
     expect(approved.effectivePermissions, {
       AppPermission.liveAccess,
       AppPermission.mediaAudioView,
+      AppPermission.noticeView,
     });
     expect(
       NavigationPolicy.available(approved.effectivePermissions)
           .map((item) => item.label),
       ['홈', '음성', '더보기'],
     );
+  });
+
+  testWidgets('다른 교회 승인 권한은 대기 중인 교회의 공통 비밀번호를 대신하지 않는다', (tester) async {
+    final fixture = createFixture();
+    await tester.runAsync(
+      () => fixture.state.signIn(
+        loginId: 'member@church.app',
+        password: 'test1234',
+      ),
+    );
+    final active = fixture.state.activeMembership!;
+    final church = fixture.state.joinableChurches.first;
+    await fixture.state.requestJoin(church, onboarding: false);
+    await fixture.state.liveAccessService.setPassword(church.id, '012345');
+    await tester.pumpWidget(ChurchApp(appState: fixture.state));
+    await tester.tap(find.text('더보기').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('교회 가입 현황'));
+    await tester.pumpAndSettle();
+    final button = find.text('${church.name} 생방송 입장');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(find.text('방송 입장'), findsOneWidget);
+    expect(fixture.state.activeMembership?.id, active.id);
   });
 
   test('Case 7: pending Membership은 권한 없이 LIVE 비밀번호로 입장한다', () async {
@@ -622,7 +962,12 @@ void main() {
     );
     expect(pending!.effectivePermissions, isEmpty);
     expect(fixture.state.has(AppPermission.liveAccess), isFalse);
+    await fixture.state.liveAccessService.setPassword(
+      pending.church.id,
+      '123456',
+    );
     final grant = await fixture.state.liveAccessService.verifyPassword(
+      churchId: pending.church.id,
       liveId: 'pending-live',
       password: '123456',
     );
@@ -648,7 +993,7 @@ void main() {
     expect(
       NavigationPolicy.available(fixture.state.effectivePermissions)
           .map((item) => item.label),
-      ['홈', '영상', '더보기'],
+      ['홈', '영상', '음성', '더보기'],
     );
     await fixture.state.signOut();
     await fixture.state.signIn(

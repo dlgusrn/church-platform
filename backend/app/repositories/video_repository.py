@@ -12,6 +12,8 @@ class VideoRepository:
         self,
         church_id: int,
         *,
+        offset: int = 0,
+        limit: int | None = None,
         year: int | None = None,
         month: int | None = None,
         category_id: int | None = None,
@@ -29,7 +31,8 @@ class VideoRepository:
             statement = statement.where(Video.collection_id == collection_id)
         if published is not None:
             statement = statement.where(Video.is_published.is_(published))
-        return list(self.session.scalars(statement.order_by(Video.recorded_at.desc(), Video.id.desc())).all())
+        statement = statement.order_by(Video.recorded_at.desc(), Video.id.desc())
+        return list(self.session.scalars(statement.offset(offset).limit(limit)).all())
 
     def list_page_for_church(
         self,
@@ -66,7 +69,9 @@ class VideoRepository:
     def archive_for_church(self, church_id: int, *, published: bool | None = None) -> list[tuple[int, int, int]]:
         year = extract("year", Video.recorded_at).label("year")
         month = extract("month", Video.recorded_at).label("month")
-        statement = select(year, month, func.count(Video.id).label("video_count")).where(Video.church_id == church_id)
+        statement = select(year, month, func.count(Video.id).label("video_count")).where(
+            Video.church_id == church_id, Video.recorded_at.is_not(None)
+        )
         if published is not None:
             statement = statement.where(Video.is_published.is_(published))
         rows = self.session.execute(

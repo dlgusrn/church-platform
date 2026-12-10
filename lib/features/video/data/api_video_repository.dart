@@ -3,9 +3,32 @@ import '../../../core/network/api_model_mapper.dart';
 import '../domain/video_models.dart';
 import 'video_repository.dart';
 
-class ApiVideoRepository implements VideoRepository {
+class ApiVideoRepository implements PagedVideoRepository {
   ApiVideoRepository(this.client);
   final ApiClient client;
+
+  Future<({List<VideoItem> items, bool pending})> recent(String churchId) async {
+    try {
+      final result = _map(await client.get('/api/v1/churches/$churchId/nas/video/recent'));
+      final items = (result['items'] as List).map(_video).toList();
+      if (result['unavailable'] == true && items.isEmpty) {
+        throw const VideoDataException('NAS 영상을 불러오지 못했습니다.');
+      }
+      return (items: items, pending: result['pending'] == true);
+    } on ApiException catch (error) {
+      if (error.statusCode != 403 && error.statusCode != 404) rethrow;
+      return (items: <VideoItem>[], pending: false);
+    }
+  }
+
+  @override
+  Future<List<VideoItem>> fetchPage(String churchId, {required int offset, required int limit, VideoFilters filters = const VideoFilters()}) {
+    final uri = Uri.parse(_path('/api/v1/churches/$churchId/videos', filters));
+    return _list(uri.replace(queryParameters: {
+      ...uri.queryParameters, 'offset': '$offset', 'limit': '$limit',
+    }).toString(), _video);
+  }
+
   @override
   Future<List<VideoItem>> listVideos(
     String churchId, {
@@ -85,11 +108,16 @@ class ApiVideoRepository implements VideoRepository {
   }
 
   @override
-  Future<Map<String, dynamic>> testSynology(String churchId) async => _map(
-    await client.post(
-      '/api/v1/churches/$churchId/videos/synology/connection-test',
-    ),
-  );
+  Future<Map<String, dynamic>> testSynology(String churchId) async {
+    try {
+      return _map(await client.post(
+        '/api/v1/churches/$churchId/videos/synology/connection-test',
+      ));
+    } on ApiException catch (error) {
+      if (error.statusCode == 403) throw const SynologyPermissionException();
+      throw VideoDataException(error.message);
+    }
+  }
   @override
   Future<Map<String, dynamic>> previewSynology(
     String churchId, {
@@ -233,9 +261,10 @@ class ApiVideoRepository implements VideoRepository {
         _ => VideoSourceType.unknown,
       },
       sourceRef: _string(m, 'source_ref'),
-      recordedAt: _date(m['recorded_at']),
+      recordedAt: m['recorded_at'] == null ? null : _date(m['recorded_at']),
       durationSeconds: m['duration_seconds'] as int?,
       thumbnailRef: m['thumbnail_ref'] as String?,
+      nasPath: m['nas_path'] as String?,
       isPublished: m['is_published'] as bool? ?? false,
       categoryId: m['category_id'] == null ? null : '${m['category_id']}',
       collectionId: m['collection_id'] == null ? null : '${m['collection_id']}',

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -7,7 +8,8 @@ import '../../../core/theme/app_tokens.dart';
 import '../domain/popup_notice_models.dart';
 
 class PopupNoticeHost extends StatefulWidget {
-  const PopupNoticeHost({super.key, required this.child});
+  const PopupNoticeHost({super.key, required this.child, this.enabled = true});
+  final bool enabled;
   final Widget child;
   @override
   State<PopupNoticeHost> createState() => _PopupNoticeHostState();
@@ -16,26 +18,49 @@ class PopupNoticeHost extends StatefulWidget {
 class _PopupNoticeHostState extends State<PopupNoticeHost> {
   bool _scheduled = false;
   @override
+  void didUpdateWidget(PopupNoticeHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.enabled && !oldWidget.enabled) _schedule();
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_scheduled) return;
+    _schedule();
+  }
+
+  void _schedule() {
+    if (!widget.enabled ||
+        ModalRoute.isCurrentOf(context) == false ||
+        _scheduled)
+      return;
     _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
-      if (mounted) _show();
+      if (mounted &&
+          widget.enabled &&
+          ModalRoute.of(context)?.isCurrent == true)
+        _show();
     });
   }
 
   void _show() {
     final state = AppScope.of(context);
     final popup = state.pendingPopupNotice;
-    if (popup == null || !state.claimPendingPopup(popup)) return;
+    if (popup == null) return;
+    if (!popup.endsAt.isAfter(DateTime.now())) {
+      state.consumePopup(popup);
+      return;
+    }
+    if (!state.claimPendingPopup(popup)) return;
     showDialog<_PopupAction>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _PopupDialog(popup: popup),
     ).then((action) async {
-      if (action == _PopupAction.today) {
+      if (action == _PopupAction.expired || action == _PopupAction.withdrawn) {
+        state.expirePopup(popup, refresh: action == _PopupAction.expired);
+      } else if (action == _PopupAction.today) {
         await state.dismissPopupForToday(popup);
       } else {
         state.dismissPopupForSession(popup);
@@ -50,7 +75,7 @@ class _PopupNoticeHostState extends State<PopupNoticeHost> {
   }
 }
 
-enum _PopupAction { close, today }
+enum _PopupAction { close, today, expired, withdrawn }
 
 class _PopupDialog extends StatefulWidget {
   const _PopupDialog({required this.popup});
@@ -62,6 +87,57 @@ class _PopupDialog extends StatefulWidget {
 
 class _PopupDialogState extends State<_PopupDialog> {
   bool _suppressToday = false;
+  late final Timer _expiry;
+  late final Timer _poll;
+  bool _checking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _expiry = Timer(widget.popup.endsAt.difference(DateTime.now()), _expire);
+    _poll = Timer.periodic(const Duration(seconds: 10), (_) => _check());
+  }
+
+  Future<void> _check() async {
+    if (_checking || WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused ||
+        ModalRoute.isCurrentOf(context) == false) return;
+    final state = AppScope.of(context);
+    final popup = widget.popup;
+    if (state.activeMembership?.church.id != popup.churchId) {
+      _expire();
+      return;
+    }
+    final repository = state.popupNoticeRepository;
+    if (repository == null) return;
+    _checking = true;
+    try {
+      final current = await repository.current(popup.churchId);
+      if (current == null || !current.isActive || current.id != popup.id ||
+          current.churchId != popup.churchId || current.updatedAt != popup.updatedAt ||
+          current.endsAt != popup.endsAt) {
+        _expire(current == null ? _PopupAction.withdrawn : _PopupAction.expired);
+      }
+    } catch (_) {
+      // A network failure does not mean the notice was withdrawn.
+    } finally {
+      _checking = false;
+    }
+  }
+
+  void _expire([_PopupAction action = _PopupAction.expired]) {
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    if (route != null && route.isActive) {
+      Navigator.of(context).removeRoute(route, action);
+    }
+  }
+
+  @override
+  void dispose() {
+    _poll.cancel();
+    _expiry.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(

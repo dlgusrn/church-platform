@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../live/presentation/live_password_settings.dart';
+import '../data/home_repository.dart';
 import '../domain/home_models.dart';
 
 class LiveBroadcastAdminScreen extends StatefulWidget {
@@ -16,6 +20,44 @@ class LiveBroadcastAdminScreen extends StatefulWidget {
 class _LiveBroadcastAdminScreenState extends State<LiveBroadcastAdminScreen> {
   late Future<List<LiveBroadcast>> _items;
   bool _didLoad = false;
+  String? _changing;
+
+  Future<void> _toggle(LiveBroadcast item, bool anotherLive) async {
+    final state = AppScope.of(context);
+    if (_changing != null ||
+        state.activeMembership?.church.id != item.churchId ||
+        !state.has(AppPermission.liveManage))
+      return;
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    if (!item.isLive && anotherLive) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('진행 중인 방송을 먼저 종료해주세요.')),
+      );
+      return;
+    }
+    setState(() => _changing = item.id);
+    try {
+      await state.homeRepository.setLiveStatus(
+        item.churchId,
+        item.id,
+        item.isLive ? LiveBroadcastStatus.ended : LiveBroadcastStatus.live,
+      );
+      unawaited(state.refreshLive());
+      if (mounted) _reload();
+    } catch (error) {
+      if (mounted) {
+        final message = error is HomeDataException
+            ? error.message
+            : '방송 상태를 변경하지 못했습니다. 다시 시도해주세요.';
+        messenger.showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+        _reload();
+      }
+    } finally {
+      if (mounted) setState(() => _changing = null);
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -39,7 +81,7 @@ class _LiveBroadcastAdminScreenState extends State<LiveBroadcastAdminScreen> {
         builder: (_) => LiveBroadcastEditorScreen(broadcast: broadcast),
       ),
     );
-    if (saved == true) _reload();
+    if (mounted && saved == true) _reload();
   }
 
   @override
@@ -51,46 +93,95 @@ class _LiveBroadcastAdminScreenState extends State<LiveBroadcastAdminScreen> {
         actions: [
           if (canManage)
             IconButton(
+              tooltip: '방송 목록 새로고침',
+              onPressed: _changing == null ? _reload : null,
+              icon: const Icon(Icons.refresh),
+            ),
+          if (canManage)
+            IconButton(
               tooltip: 'LIVE 방송 등록',
-              onPressed: _openEditor,
+              onPressed: _changing == null ? _openEditor : null,
               icon: const Icon(Icons.add_rounded),
             ),
         ],
       ),
       body: !canManage
           ? const _LiveUnavailable(message: 'LIVE 방송을 관리할 권한이 없습니다.')
-          : FutureBuilder<List<LiveBroadcast>>(
-              future: _items,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return const _LiveUnavailable(
-                    message: 'LIVE 방송을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.',
-                  );
-                }
-                if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final items = snapshot.data!;
-                if (items.isEmpty) return const _LiveEmpty();
-                return ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.pageHorizontal,
-                    AppSpacing.pageVertical,
-                    AppSpacing.pageHorizontal,
-                    32,
+          : Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.lock_outline),
+                  title: const Text('기본 비밀번호'),
+                  subtitle: const Text('승인 대기 회원에게만 적용됩니다.'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    final state = AppScope.of(context);
+                    final church = state.activeMembership?.church;
+                    if (church == null) return;
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => LivePasswordSettings(
+                          church: church,
+                          service: state.liveAccessService,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: FutureBuilder<List<LiveBroadcast>>(
+                    future: _items,
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return const _LiveUnavailable(
+                          message: 'LIVE 방송을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.',
+                        );
+                      }
+                      if (!snapshot.hasData) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      final all = snapshot.data!;
+                      final items = [
+                        ...all.where((b) => b.isLive),
+                        ...all.where((b) => b.isScheduled),
+                        ...all.where((b) => !b.isLive && !b.isScheduled),
+                      ];
+                      final busy =
+                          _changing != null ||
+                          snapshot.connectionState == ConnectionState.waiting;
+                      if (items.isEmpty) return const _LiveEmpty();
+                      return ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.pageHorizontal,
+                          AppSpacing.pageVertical,
+                          AppSpacing.pageHorizontal,
+                          32,
+                        ),
+                        itemCount: items.length,
+                        itemBuilder: (_, index) => Padding(
+                          padding: EdgeInsets.only(
+                            bottom: index == items.length - 1
+                                ? 0
+                                : AppSpacing.sm,
+                          ),
+                          child: _LiveBroadcastRow(
+                            broadcast: items[index],
+                            changing: _changing == items[index].id,
+                            onTap: busy
+                                ? null
+                                : () => _openEditor(items[index]),
+                            onToggle: busy
+                                ? null
+                                : () =>
+                                      _toggle(items[index], items.first.isLive),
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                  itemCount: items.length,
-                  itemBuilder: (_, index) => Padding(
-                    padding: EdgeInsets.only(
-                      bottom: index == items.length - 1 ? 0 : AppSpacing.sm,
-                    ),
-                    child: _LiveBroadcastRow(
-                      broadcast: items[index],
-                      onTap: () => _openEditor(items[index]),
-                    ),
-                  ),
-                );
-              },
+                ),
+              ],
             ),
     );
   }
@@ -179,6 +270,8 @@ class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
         broadcastId: widget.broadcast?.id,
       );
       if (mounted) Navigator.of(context).pop(true);
+    } on HomeDataException catch (error) {
+      if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) setState(() => _error = '저장하지 못했습니다. 입력 내용을 확인해주세요.');
     } finally {
@@ -291,32 +384,82 @@ class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
 }
 
 class _LiveBroadcastRow extends StatelessWidget {
-  const _LiveBroadcastRow({required this.broadcast, required this.onTap});
+  const _LiveBroadcastRow({
+    required this.broadcast,
+    required this.onTap,
+    required this.onToggle,
+    required this.changing,
+  });
 
   final LiveBroadcast broadcast;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+  final VoidCallback? onToggle;
+  final bool changing;
 
   @override
-  Widget build(BuildContext context) => Card(
-    clipBehavior: Clip.antiAlias,
-    child: ListTile(
-      onTap: onTap,
-      title: Text(
-        broadcast.displayTitle,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.titleMedium,
+  Widget build(BuildContext context) {
+    final live = broadcast.isLive;
+    final label = switch (broadcast.status) {
+      LiveBroadcastStatus.scheduled => '방송 시작',
+      LiveBroadcastStatus.live => '방송 종료',
+      LiveBroadcastStatus.ended => '다시 시작',
+    };
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          ListTile(
+            onTap: onTap,
+            title: Text(
+              broadcast.displayTitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            subtitle: Text(
+              '${_dateLabel(broadcast.broadcastDate)} · ${broadcast.worshipLabel}',
+            ),
+            trailing: _LiveStatusBadge(status: broadcast.status),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Row(
+              children: [
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(88, 48)),
+                  onPressed: onTap,
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('수정'),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: onToggle,
+                    style: live
+                        ? FilledButton.styleFrom(
+                            backgroundColor: AppColors.danger,
+                          )
+                        : null,
+                    icon: changing
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            live
+                                ? Icons.stop_rounded
+                                : Icons.play_arrow_rounded,
+                          ),
+                    label: Text(changing ? '변경 중' : label),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: AppSpacing.xs),
-        child: Text(
-          '${_dateLabel(broadcast.broadcastDate)} · ${broadcast.worshipLabel}\n영상 링크 등록됨',
-        ),
-      ),
-      isThreeLine: true,
-      trailing: _LiveStatusBadge(status: broadcast.status),
-    ),
-  );
+    );
+  }
 }
 
 class _LiveStatusBadge extends StatelessWidget {

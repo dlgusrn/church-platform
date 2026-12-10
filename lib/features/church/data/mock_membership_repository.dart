@@ -53,12 +53,36 @@ class MockMembershipRepository implements MembershipRepository {
     required String churchId,
   }) async => [
     for (final user in store.users)
-      ...user.memberships.where(
-        (membership) =>
-            membership.status == MembershipStatus.pending &&
-            membership.church.id == churchId,
-      ),
+      for (final m in user.memberships)
+        if (m.status == MembershipStatus.pending && m.church.id == churchId)
+          m.copyWith(applicantName: user.name, applicantLoginId: user.loginId),
   ];
+
+  @override
+  Future<List<ChurchMembership>> getApprovedMemberships({
+    required String churchId,
+    required String query,
+    required int offset,
+    required int limit,
+  }) async {
+    final term = query.trim().toLowerCase();
+    final items = [
+      for (final user in store.users)
+        if ([
+          user.name,
+          user.loginId,
+          user.email,
+          user.phone,
+        ].any((v) => v?.toLowerCase().contains(term) == true))
+          for (final m in user.memberships)
+            if (m.isApproved && m.church.id == churchId)
+              m.copyWith(
+                applicantName: user.name,
+                applicantLoginId: user.loginId,
+              ),
+    ]..sort((a, b) => a.applicantName!.compareTo(b.applicantName!));
+    return items.skip(offset).take(limit).toList();
+  }
 
   @override
   Future<MembershipPermissionBreakdown> getPermissions(
@@ -81,7 +105,9 @@ class MockMembershipRepository implements MembershipRepository {
     Set<AppPermission> addedPermissions = const {},
     Set<AppPermission> excludedPermissions = const {},
   }) async => _replace(
+    churchId,
     membershipId,
+    MembershipStatus.pending,
     (membership) => membership.copyWith(
       status: MembershipStatus.approved,
       role: role,
@@ -92,11 +118,34 @@ class MockMembershipRepository implements MembershipRepository {
   );
 
   @override
+  Future<void> remove({
+    required String churchId,
+    required String membershipId,
+  }) async {
+    for (final user in store.users) {
+      final kept = user.memberships
+          .where(
+            (m) =>
+                m.id != membershipId ||
+                m.church.id != churchId ||
+                !m.isApproved,
+          )
+          .toList();
+      if (kept.length == user.memberships.length) continue;
+      store.replaceUser(user.copyWith(memberships: kept));
+      return;
+    }
+    throw const MembershipException('승인된 회원을 찾을 수 없습니다.');
+  }
+
+  @override
   Future<ChurchMembership> reject({
     required String churchId,
     required String membershipId,
   }) async => _replace(
+    churchId,
     membershipId,
+    MembershipStatus.pending,
     (membership) => membership.copyWith(status: MembershipStatus.rejected),
   );
 
@@ -108,7 +157,9 @@ class MockMembershipRepository implements MembershipRepository {
     Set<AppPermission> addedPermissions = const {},
     Set<AppPermission> excludedPermissions = const {},
   }) async => _replace(
+    churchId,
     membershipId,
+    MembershipStatus.approved,
     (membership) => membership.copyWith(
       role: role,
       addedPermissions: addedPermissions,
@@ -131,7 +182,9 @@ class MockMembershipRepository implements MembershipRepository {
   }
 
   ChurchMembership _replace(
+    String churchId,
     String membershipId,
+    MembershipStatus expected,
     ChurchMembership Function(ChurchMembership) update,
   ) {
     for (final user in store.users) {
@@ -140,7 +193,8 @@ class MockMembershipRepository implements MembershipRepository {
       );
       if (index < 0) continue;
       final current = user.memberships[index];
-      if (current.status != MembershipStatus.pending)
+      if (current.church.id != churchId) continue;
+      if (current.status != expected)
         throw const MembershipException('이미 처리된 가입 신청입니다.');
       final updated = update(current);
       final memberships = [...user.memberships]..[index] = updated;

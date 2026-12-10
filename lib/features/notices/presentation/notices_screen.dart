@@ -1,9 +1,12 @@
+import 'notice_read.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../domain/notice_models.dart';
+import '../data/notice_repository.dart';
+import '../../../shared/widgets/paged_list.dart';
 import 'notice_detail_screen.dart';
 import 'notice_editor_screen.dart';
 
@@ -14,22 +17,11 @@ class NoticesScreen extends StatefulWidget {
 }
 
 class _NoticesScreenState extends State<NoticesScreen> {
-  late Future<List<Notice>> _items;
-  bool _loaded = false;
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_loaded) return;
-    _loaded = true;
-    _items = AppScope.of(context).loadNotices();
-  }
+  int revision = 0;
+  bool includeOwned = false;
 
   void _reload() {
-    final future = AppScope.of(context).loadNotices();
-    if (!mounted) return;
-    setState(() {
-      _items = future;
-    });
+    if (mounted) setState(() => revision++);
   }
 
   Future<void> _openCreate() async {
@@ -42,7 +34,8 @@ class _NoticesScreenState extends State<NoticesScreen> {
   Future<void> _openDetail(Notice notice) async {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => NoticeDetailScreen(noticeId: notice.id),
+        builder: (_) =>
+            NoticeDetailScreen(noticeId: notice.id, onUpdated: _reload),
       ),
     );
     if (changed == true) _reload();
@@ -51,10 +44,20 @@ class _NoticesScreenState extends State<NoticesScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    final repository = state.noticeRepository;
+    final canManage = state.currentUser?.isPlatformAdmin == true;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('공지사항'),
+        title: Text(includeOwned && canManage ? '공지 관리' : '공지사항'),
         actions: [
+          if (canManage)
+            IconButton(
+              tooltip: includeOwned ? '노출 중인 공지만 보기' : '다른 교회에만 게시한 공지도 관리',
+              icon: Icon(
+                includeOwned ? Icons.folder_open : Icons.folder_outlined,
+              ),
+              onPressed: () => setState(() => includeOwned = !includeOwned),
+            ),
           if (state.has(AppPermission.noticeCreate))
             IconButton(
               tooltip: '공지 작성',
@@ -63,33 +66,36 @@ class _NoticesScreenState extends State<NoticesScreen> {
             ),
         ],
       ),
-      body: FutureBuilder<List<Notice>>(
-        future: _items,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) return const _NoticeListError();
-          if (!snapshot.hasData)
-            return const Center(child: CircularProgressIndicator());
-          final items = snapshot.data!;
-          if (items.isEmpty) return const _NoticeListEmpty();
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.pageHorizontal,
-              AppSpacing.pageVertical,
-              AppSpacing.pageHorizontal,
-              32,
-            ),
-            itemCount: items.length,
-            itemBuilder: (_, index) => Padding(
-              padding: EdgeInsets.only(
-                bottom: index == items.length - 1 ? 0 : AppSpacing.sm,
-              ),
-              child: _NoticeListItem(
-                notice: items[index],
-                onTap: () => _openDetail(items[index]),
-              ),
-            ),
-          );
-        },
+      body: PagedList<Notice>(
+        refreshInterval: const Duration(seconds: 30),
+        itemId: (item) => item.id,
+        key: ValueKey((
+          state.activeMembership?.id,
+          revision,
+          includeOwned && canManage,
+        )),
+        fetch: (offset, limit) => state.has(AppPermission.noticeView)
+            ? includeOwned && canManage && repository is ManagedNoticeRepository
+                  ? repository.managedPage(
+                      state.activeMembership!.church.id,
+                      offset: offset,
+                      limit: limit,
+                    )
+                  : repository.page(
+                      state.activeMembership!.church.id,
+                      offset: offset,
+                      limit: limit,
+                    )
+            : Future.value(const <Notice>[]),
+        empty: const _NoticeListEmpty(),
+        errorMessage: '공지사항을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.',
+        item: (notice) => Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          child: _NoticeListItem(
+            notice: notice,
+            onTap: () => _openDetail(notice),
+          ),
+        ),
       ),
     );
   }
@@ -113,10 +119,9 @@ class _NoticeListItem extends StatelessWidget {
           horizontal: AppSpacing.lg,
           vertical: AppSpacing.sm,
         ),
-        title: Text(
-          notice.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
+        title: NoticeTitle(
+          notice,
+          lines: 2,
           style: Theme.of(context).textTheme.titleMedium,
         ),
         subtitle: Padding(
@@ -138,6 +143,9 @@ class _NoticeListItem extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm),
               ],
               Flexible(child: Text(notice.listDate)),
+              if (notice.audience != null &&
+                  !notice.audience!.isLocal(notice.churchId))
+                Text(' · ${notice.audience!.label(notice.churchId)}'),
             ],
           ),
         ),
@@ -173,22 +181,6 @@ class _NoticeListEmpty extends StatelessWidget {
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ],
-      ),
-    ),
-  );
-}
-
-class _NoticeListError extends StatelessWidget {
-  const _NoticeListError();
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Text(
-        '공지사항을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.',
-        textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.bodyMedium,
       ),
     ),
   );

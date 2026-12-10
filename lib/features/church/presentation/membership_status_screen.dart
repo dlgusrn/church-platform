@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../../shared/models/user.dart';
+import '../../live/presentation/live_entry.dart';
 import 'church_ui_components.dart';
 import 'join_church_selection_screen.dart';
 
@@ -11,7 +13,9 @@ class MembershipStatusScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final memberships = state.currentUser!.memberships;
+    final user = state.currentUser;
+    if (user == null) return const SizedBox.shrink();
+    final memberships = user.memberships;
     return Scaffold(
       appBar: AppBar(title: const Text('교회 가입 현황')),
       body: ListView(
@@ -40,26 +44,42 @@ class MembershipStatusScreen extends StatelessWidget {
             ...memberships.map(
               (membership) => Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                child: ChurchCard(
-                  name: membership.church.name,
-                  subtitle: membership.isApproved
-                      ? membership.roleName
-                      : '선택하려면 관리자 승인이 필요합니다.',
-                  selected: state.activeMembership?.id == membership.id,
-                  enabled: membership.isApproved,
-                  onTap:
-                      membership.isApproved &&
-                          state.activeMembership?.id != membership.id
-                      ? () async {
-                          await state.activateChurch(membership);
-                          if (context.mounted) Navigator.of(context).pop();
-                        }
-                      : null,
-                  trailing: MembershipStatusBadge(status: membership.status),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ChurchCard(
+                      name: membership.church.name,
+                      subtitle: membership.isApproved
+                          ? membership.roleName
+                          : '선택하려면 관리자 승인이 필요합니다.',
+                      selected: state.activeMembership?.id == membership.id,
+                      enabled: membership.isApproved,
+                      onTap:
+                          membership.isApproved &&
+                              state.activeMembership?.id != membership.id
+                          ? () async {
+                              await state.activateChurch(membership);
+                              if (context.mounted) Navigator.of(context).pop();
+                            }
+                          : null,
+                      trailing: MembershipStatusBadge(
+                        status: membership.status,
+                      ),
+                    ),
+                    if (membership.status == MembershipStatus.pending)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.live_tv_outlined),
+                        label: Text('${membership.church.name} 생방송 입장'),
+                        onPressed: () => LiveEntry.openCurrent(
+                          context,
+                          membership.church.id,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
-          if (state.joinableChurches.isNotEmpty) ...[
+          if (!user.isPlatformAdmin) ...[
             const SizedBox(height: AppSpacing.sm),
             OutlinedButton.icon(
               onPressed: () => Navigator.of(context).push(

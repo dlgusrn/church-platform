@@ -1,3 +1,5 @@
+const livePollInterval = Duration(seconds: 3);
+
 enum LiveBroadcastStatus { scheduled, live, ended }
 
 enum LiveWorshipType { day, night, prayer11, special, custom }
@@ -15,6 +17,13 @@ extension LiveWorshipTypeLabel on LiveWorshipType {
     LiveWorshipType.prayer11 => 'prayer_11',
     _ => name,
   };
+}
+
+String formatWorshipTime(int hour, int minute) {
+  final period = hour < 12 ? 'AM' : 'PM';
+  final displayHour = hour % 12 == 0 ? 12 : hour % 12;
+  String twoDigits(int value) => value.toString().padLeft(2, '0');
+  return '$period ${twoDigits(displayHour)}:${twoDigits(minute)}';
 }
 
 class WorshipSchedule {
@@ -37,7 +46,21 @@ class WorshipSchedule {
   final bool isActive;
 
   String get name => title;
-  String get displayTime => time.length >= 5 ? time.substring(0, 5) : time;
+  String get displayTime {
+    final parts = time.split(':');
+    if (parts.length < 2) return time;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null ||
+        minute == null ||
+        hour < 0 ||
+        hour > 23 ||
+        minute < 0 ||
+        minute > 59) {
+      return time;
+    }
+    return formatWorshipTime(hour, minute);
+  }
 }
 
 class WorshipScheduleDraft {
@@ -67,6 +90,9 @@ class LiveBroadcast {
     required this.worshipType,
     this.customWorshipName,
     this.titleOverride,
+    this.hasEntryPassword = false,
+    this.viewerApproved,
+    this.streamRevision,
     this.startedAt,
     this.endedAt,
   });
@@ -80,6 +106,9 @@ class LiveBroadcast {
   final String displayTitle;
   final String youtubeUrl;
   final LiveBroadcastStatus status;
+  final bool hasEntryPassword;
+  final bool? viewerApproved;
+  final String? streamRevision;
   final DateTime? startedAt;
   final DateTime? endedAt;
 

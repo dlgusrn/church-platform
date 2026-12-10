@@ -1,15 +1,17 @@
 from dataclasses import dataclass
 from uuid import uuid4
 
+import httpx
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.services.nas_settings import get_settings
 from app.core.exceptions import RequestValidationError
 from app.models.video import Video, VideoSourceType
 from app.repositories.video_repository import VideoRepository
 from app.services.video_sources.synology.client import SynologyError, SynologyFileStationClient
-from app.services.video_sources.synology.parser import SynologyVideoCandidate, infer_candidate, is_video_path
+from app.services.video_sources.synology.parser import SynologyVideoCandidate, infer_candidate, is_video_path, normalize_title
 
 DEFAULT_BATCH_SIZE = 100
 MAX_BATCH_SIZE = 200
@@ -31,17 +33,30 @@ class SynologyImportService:
 
     def configured(self) -> bool:
         settings = get_settings()
-        return bool(settings.synology_base_url and settings.synology_username and settings.synology_password and settings.synology_video_root)
+        url = (settings.synology_base_url or "").strip().rstrip("/")
+        root = (settings.synology_video_root or "").strip()
+        return bool(
+            url and url != "https://nas.example.com:5001"
+            and settings.synology_username and settings.synology_password
+            and root and root != "/replace-with-video-root"
+        )
 
     def connection_test(self) -> dict[str, bool]:
-        if not self.configured():
-            return {"configured": False, "reachable": False, "authenticated": False, "root_accessible": False}
+        result = dict(configured=self.configured(), reachable=False,
+                      authenticated=False, root_accessible=False)
+        if not result["configured"]:
+            return result
+        client = self._client()
         try:
-            with self._client() as client:
+            with client:
+                result.update(reachable=True, authenticated=True)
                 client.list_directory(self._root(), limit=1)
-            return {"configured": True, "reachable": True, "authenticated": True, "root_accessible": True}
-        except SynologyError:
-            return {"configured": True, "reachable": False, "authenticated": False, "root_accessible": False}
+                result["root_accessible"] = True
+        except (SynologyError, RequestValidationError, httpx.HTTPError, httpx.InvalidURL,
+                ValueError, TypeError, KeyError, AttributeError):
+            # Keep completed stages without returning provider details to the app.
+            result["reachable"] = result["reachable"] or client.reachable
+        return result
 
     def preview(self, church_id: int, *, offset: int, limit: int = DEFAULT_BATCH_SIZE, snapshot_token: str | None = None, status_filter: str = "all", folder: str | None = None) -> tuple[str, list[dict], dict, list[str], list[str]]:
         if not self.configured():
@@ -68,32 +83,44 @@ class SynologyImportService:
         }
         return snapshot_token, filtered[offset:offset + limit], summary, self._folder_facets(found), [item["source_ref"] for item in filtered if not item["already_imported"]]
 
+    def catalog(self, church_id: int) -> dict:
+        if not self.configured():
+            raise RequestValidationError("Synology NAS is not configured")
+        token, candidates = self._load_snapshot(church_id, None)
+        fields = ("source_ref", "relative_path", "inferred_recorded_at", "already_imported", "review_reasons")
+        return {"snapshot_token": token, "candidates": [
+            {key: item[key] for key in fields}
+            for item in self._render_candidates(church_id, candidates)
+        ]}
+
     def import_candidates(self, church_id: int, token: str, refs: list[str]) -> dict:
         if len(refs) > MAX_BATCH_SIZE:
             raise RequestValidationError("Synology import batch exceeds maximum")
         _, candidates = self._load_snapshot(church_id, token)
         by_ref = {candidate.source_ref: candidate for candidate in candidates}
-        rendered = {item["source_ref"]: item for item in self._render_candidates(church_id, candidates)}
+        imported_refs = self._imported_refs(church_id)
         results: list[dict] = []
         imported = already_imported = failed = needs_review = 0
         for ref in dict.fromkeys(refs):
             candidate = by_ref.get(ref)
             if candidate is None:
                 failed += 1; results.append({"status": "failed", "video_id": None, "error_code": "candidate_not_in_snapshot"}); continue
-            item = rendered[ref]
-            if item["already_imported"]:
+            if ref in imported_refs:
                 already_imported += 1; results.append({"status": "already_imported", "video_id": None, "error_code": None}); continue
-            # The schema requires recorded_at; no synthetic date is permitted.
-            if "missing_recorded_at" in item["review_reasons"]:
-                needs_review += 1; results.append({"status": "needs_review", "video_id": None, "error_code": "missing_recorded_at"}); continue
             try:
                 video = Video(church_id=church_id, source_type=VideoSourceType.SYNOLOGY, source_ref=ref, title=candidate.inferred_title, recorded_at=candidate.inferred_recorded_at, category_id=None, collection_id=None, is_published=False)
                 self.videos.add_video(video)
+                video_id = video.id
                 self.session.commit()
-                imported += 1; results.append({"status": "imported", "video_id": video.id, "error_code": None})
+                imported += 1; results.append({"status": "imported", "video_id": video_id, "error_code": None})
             except IntegrityError:
                 self.session.rollback()
-                already_imported += 1; results.append({"status": "already_imported", "video_id": None, "error_code": None})
+                if self.videos.get_by_source_for_church(church_id, VideoSourceType.SYNOLOGY, ref):
+                    already_imported += 1
+                    results.append({"status": "already_imported", "video_id": None, "error_code": None})
+                else:
+                    failed += 1
+                    results.append({"status": "failed", "video_id": None, "error_code": "import_failed"})
             except Exception:
                 self.session.rollback()
                 failed += 1; results.append({"status": "failed", "video_id": None, "error_code": "import_failed"})
@@ -110,8 +137,13 @@ class SynologyImportService:
             raise RequestValidationError("snapshot_expired_or_process_restarted")
         return token, snapshot.candidates
 
+    def _imported_refs(self, church_id: int) -> set[str]:
+        return set(self.session.scalars(select(Video.source_ref).where(
+            Video.church_id == church_id, Video.source_type == VideoSourceType.SYNOLOGY
+        )))
+
     def _render_candidates(self, church_id: int, candidates: tuple[SynologyVideoCandidate, ...]) -> list[dict]:
-        imported_refs = {candidate.source_ref for candidate in candidates if self.videos.get_by_source_for_church(church_id, VideoSourceType.SYNOLOGY, candidate.source_ref) is not None}
+        imported_refs = self._imported_refs(church_id)
         possible_duplicate_refs = self._possible_duplicate_refs(candidates)
         rendered: list[dict] = []
         for candidate in candidates:
@@ -128,7 +160,8 @@ class SynologyImportService:
         for candidate in candidates:
             if candidate.inferred_recorded_at is None or not candidate.inferred_title.strip() or candidate.file_size <= 0:
                 continue
-            groups.setdefault((candidate.inferred_title.casefold(), candidate.inferred_recorded_at.date(), candidate.file_size), []).append(candidate.source_ref)
+            title, _ = normalize_title(candidate.inferred_title)
+            groups.setdefault((title.casefold(), candidate.inferred_recorded_at.date(), candidate.file_size), []).append(candidate.source_ref)
         return {ref for refs in groups.values() if len(refs) > 1 for ref in refs}
 
     def _client(self):

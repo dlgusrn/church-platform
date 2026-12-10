@@ -1,5 +1,11 @@
+import '../../../shared/models/notice_audience.dart';
+
 class Notice {
+  final NoticeAudience? audience;
   const Notice({
+    this.fromWeb = false,
+    this.hasImage = false,
+    this.audience,
     required this.id,
     required this.churchId,
     required this.title,
@@ -9,6 +15,7 @@ class Notice {
     required this.createdAt,
     required this.updatedAt,
   });
+  final bool fromWeb, hasImage;
   final String id;
   final String churchId;
   final String title;
@@ -25,7 +32,9 @@ class Notice {
 }
 
 class NoticeDraft {
+  final NoticeAudience? audience;
   const NoticeDraft({
+    this.audience,
     required this.title,
     required this.content,
     required this.isPinned,

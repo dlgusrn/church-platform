@@ -1,13 +1,22 @@
+import 'dart:typed_data';
+
+import '../data/api_notice_repository.dart';
+import 'notice_read.dart';
+
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../data/notice_repository.dart';
 import '../domain/notice_models.dart';
 import 'notice_editor_screen.dart';
 
 class NoticeDetailScreen extends StatefulWidget {
-  const NoticeDetailScreen({super.key, required this.noticeId});
+  const NoticeDetailScreen({super.key, required this.noticeId, this.onUpdated});
+  final VoidCallback? onUpdated;
   final String noticeId;
   @override
   State<NoticeDetailScreen> createState() => _NoticeDetailScreenState();
@@ -15,13 +24,66 @@ class NoticeDetailScreen extends StatefulWidget {
 
 class _NoticeDetailScreenState extends State<NoticeDetailScreen> {
   late Future<Notice> _notice;
+  bool _marked = false;
   bool _loaded = false;
+  bool _refreshing = false;
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (_refreshing ||
+        _deleting ||
+        ModalRoute.isCurrentOf(context) != true ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused)
+      return;
+    final state = AppScope.of(context);
+    final membership = state.activeMembership?.id;
+    if (membership == null || !state.has(AppPermission.noticeView)) return;
+    final previous = _notice;
+    bool current() =>
+        mounted &&
+        previous == _notice &&
+        !_deleting &&
+        state.activeMembership?.id == membership &&
+        ModalRoute.isCurrentOf(context) == true;
+    _refreshing = true;
+    try {
+      final latest = await state.loadNotice(widget.noticeId);
+      if (current()) {
+        setState(() {
+          _notice = Future.value(latest);
+        });
+      }
+    } on NoticeDataException catch (error) {
+      if (current() && (error.statusCode == 403 || error.statusCode == 404)) {
+        _timer?.cancel();
+        state.refreshRecentNotices();
+        final messenger = ScaffoldMessenger.of(context);
+        widget.onUpdated?.call();
+        Navigator.pop(context);
+        messenger.showSnackBar(
+          const SnackBar(content: Text('더 이상 볼 수 없는 공지입니다.')),
+        );
+      }
+    } catch (_) {
+      // Keep the last readable copy until the next successful request.
+    } finally {
+      _refreshing = false;
+    }
+  }
+
   bool _deleting = false;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_loaded) return;
     _loaded = true;
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _refresh());
     _notice = AppScope.of(context).loadNotice(widget.noticeId);
   }
 
@@ -33,6 +95,7 @@ class _NoticeDetailScreenState extends State<NoticeDetailScreen> {
     setState(() {
       _notice = Future.value(updatedNotice);
     });
+    widget.onUpdated?.call();
   }
 
   Future<void> _delete() async {
@@ -76,17 +139,36 @@ class _NoticeDetailScreenState extends State<NoticeDetailScreen> {
       future: _notice,
       builder: (context, snapshot) {
         final notice = snapshot.data;
+        final user = state.currentUser?.id;
+        if (!_marked && user != null && notice != null && !snapshot.hasError) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted ||
+                _marked ||
+                ModalRoute.of(context)?.isCurrent != true ||
+                state.currentUser?.id != user)
+              return;
+            _marked = true;
+            NoticeReads.mark(user, notice);
+          });
+        }
+        final canEdit =
+            notice != null &&
+            !notice.fromWeb &&
+            notice.churchId == state.activeMembership?.church.id &&
+            (notice.audience == null ||
+                notice.audience!.isLocal(notice.churchId) ||
+                state.currentUser?.isPlatformAdmin == true);
         return Scaffold(
           appBar: AppBar(
             title: const Text('공지사항'),
             actions: [
-              if (notice != null && state.has(AppPermission.noticeUpdate))
+              if (canEdit && state.has(AppPermission.noticeUpdate))
                 IconButton(
                   tooltip: '공지 수정',
                   onPressed: () => _edit(notice),
                   icon: const Icon(Icons.edit_outlined),
                 ),
-              if (notice != null && state.has(AppPermission.noticeDelete))
+              if (canEdit && state.has(AppPermission.noticeDelete))
                 IconButton(
                   tooltip: '공지 삭제',
                   onPressed: _deleting ? null : _delete,
@@ -122,6 +204,13 @@ class _NoticeDetailScreenState extends State<NoticeDetailScreen> {
                         padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
                         child: Divider(),
                       ),
+                      if (notice.hasImage)
+                        _Attachment(
+                          key: ValueKey(
+                            '${state.activeMembership?.id}/${notice.id}/${notice.updatedAt}',
+                          ),
+                          id: notice.id,
+                        ),
                       SelectableText(
                         notice.content,
                         style: Theme.of(context).textTheme.bodyLarge
@@ -134,6 +223,59 @@ class _NoticeDetailScreenState extends State<NoticeDetailScreen> {
       },
     );
   }
+}
+
+class _Attachment extends StatefulWidget {
+  const _Attachment({super.key, required this.id});
+  final String id;
+  @override
+  State<_Attachment> createState() => _AttachmentState();
+}
+
+class _AttachmentState extends State<_Attachment> {
+  Future<Uint8List>? data;
+  Future<Uint8List> load() async {
+    final state = AppScope.of(context);
+    final repo = state.noticeRepository as ApiNoticeRepository;
+    final church = state.activeMembership!.church.id;
+    return Uint8List.fromList(
+      await repo.client.getBytes(
+        '/api/v1/churches/$church/notices/${widget.id}/image',
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List>(
+    future: data ??= load(),
+    builder: (context, snapshot) {
+      if (snapshot.hasError)
+        return OutlinedButton(
+          onPressed: () => setState(() => data = null),
+          child: const Text('첨부 이미지 다시 보기'),
+        );
+      if (!snapshot.hasData) return const LinearProgressIndicator();
+      final image = Image.memory(snapshot.data!, semanticLabel: '공지 첨부 이미지');
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: InkWell(
+          onTap: () => showDialog<void>(
+            context: context,
+            builder: (ctx) => Dialog.fullscreen(
+              child: Scaffold(
+                appBar: AppBar(leading: const CloseButton()),
+                body: InteractiveViewer(
+                  maxScale: 6,
+                  child: Center(child: image),
+                ),
+              ),
+            ),
+          ),
+          child: image,
+        ),
+      );
+    },
+  );
 }
 
 class _PinnedLabel extends StatelessWidget {

@@ -58,6 +58,8 @@ def list_videos(
     church_id: int,
     current_user: CurrentUser,
     session: DatabaseSession,
+    offset: int = Query(default=0, ge=0),
+    limit: int | None = Query(default=None, ge=1, le=200),
     year: int | None = None,
     month: int | None = Query(default=None, ge=1, le=12),
     category_id: int | None = None,
@@ -65,7 +67,7 @@ def list_videos(
     published: bool | None = None,
 ) -> list[VideoRead]:
     return VideoService(session).list_videos(
-        church_id, current_user.id, year=year, month=month,
+        church_id, current_user.id, offset=offset, limit=limit, year=year, month=month,
         category_id=category_id, collection_id=collection_id, published=published,
     )
 
@@ -200,6 +202,14 @@ def synology_preview(
         folder=folder,
     )
     return SynologyPreviewRead(snapshot_token=token, summary=summary, candidates=candidates, folder_facets=folder_facets, selectable_source_refs=selectable_source_refs, offset=offset, limit=limit)
+
+
+@videos_router.post("/synology/catalog")
+def synology_catalog(church_id: int, current_user: CurrentUser, session: DatabaseSession) -> dict:
+    service = VideoService(session)
+    service._require_church(church_id)
+    service._require_manage_permission(church_id, current_user.id)
+    return SynologyImportService(session).catalog(church_id)
 
 
 @videos_router.post("/synology/import", response_model=SynologyImportRead)

@@ -1,3 +1,5 @@
+from app.models.operations import WebBroadcast
+from app.services.web_broadcast import available
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -34,7 +36,20 @@ class LiveBroadcastRepository:
             statement = statement.with_for_update()
         return self.session.scalar(statement)
 
+    def has_other_live(self, church_id: int, exclude_id: int | None) -> bool:
+        query = select(LiveBroadcast.id).where(
+            LiveBroadcast.church_id == church_id,
+            LiveBroadcast.status == LiveBroadcastStatus.LIVE,
+        )
+        if exclude_id is not None:
+            query = query.where(LiveBroadcast.id != exclude_id)
+        # Read the latest committed state even under MySQL REPEATABLE READ.
+        return self.session.scalar(query.limit(1).with_for_update()) is not None
+
     def current(self, church_id: int) -> LiveBroadcast | None:
+        bridge = self.session.get(WebBroadcast, church_id)
+        if bridge and (not bridge.broadcast_id or not available(bridge, bridge.broadcast_id)):
+            return None
         return self.session.scalar(
             select(LiveBroadcast)
             .where(

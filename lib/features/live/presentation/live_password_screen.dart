@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../home/domain/home_models.dart';
 import '../data/live_access_service.dart';
@@ -35,7 +36,7 @@ class _LivePasswordScreenState extends State<LivePasswordScreen> {
     return Scaffold(
       appBar: AppBar(backgroundColor: Colors.white, elevation: 0),
       body: SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -44,7 +45,7 @@ class _LivePasswordScreenState extends State<LivePasswordScreen> {
                 width: 52,
                 height: 52,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE4EFEB),
+                  color: const Color(0xFFEAF0FF),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: const Icon(
@@ -56,7 +57,7 @@ class _LivePasswordScreenState extends State<LivePasswordScreen> {
               Text('생방송 입장', style: Theme.of(context).textTheme.headlineMedium),
               const SizedBox(height: 12),
               const Text(
-                '생방송 시청을 위해\n방송 비밀번호를 입력해주세요.',
+                '승인 대기 중에는 기본 비밀번호를 입력해주세요.',
                 style: TextStyle(
                   fontSize: 16,
                   height: 1.55,
@@ -122,15 +123,34 @@ class _LivePasswordScreenState extends State<LivePasswordScreen> {
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
+    if (_controller.text.length != 6) {
+      setState(() => _error = '숫자 6자리를 입력해주세요.');
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _submitting = true;
       _error = null;
     });
-    final grant = await widget.accessService.verifyPassword(
-      liveId: widget.live.id,
-      password: _controller.text,
-    );
+    LiveAccessGrant? grant;
+    try {
+      grant = await widget.accessService.verifyPassword(
+        churchId: widget.live.churchId,
+        liveId: widget.live.id,
+        password: _controller.text,
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = error is ApiException
+              ? error.message
+              : '방송에 입장하지 못했습니다. 다시 시도해주세요.';
+        });
+      }
+      return;
+    }
     if (!mounted) return;
     setState(() => _submitting = false);
     if (grant == null) {
