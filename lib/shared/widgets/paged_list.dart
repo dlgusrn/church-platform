@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'page_merge.dart';
@@ -12,6 +14,7 @@ class PagedList<T> extends StatefulWidget {
     required this.empty,
     this.header = const SizedBox.shrink(),
     this.refreshHeader,
+    this.refreshInterval,
     this.errorMessage = '목록을 불러오지 못했습니다.',
   });
 
@@ -21,6 +24,7 @@ class PagedList<T> extends StatefulWidget {
   final Widget empty, header;
   final Future<void> Function()? refreshHeader;
   final String errorMessage;
+  final Duration? refreshInterval;
 
   @override
   State<PagedList<T>> createState() => _PagedListState<T>();
@@ -31,12 +35,55 @@ class _PagedListState<T> extends State<PagedList<T>> {
   final items = <T>[];
   bool more = true, busy = false, failed = false;
   int generation = 0;
+  Timer? _timer;
+  bool _refreshing = false;
+  final _scroll = ScrollController();
 
   @override
   void initState() {
     super.initState();
     _load();
+    final interval = widget.refreshInterval;
+    if (interval != null) {
+      _timer = Timer.periodic(interval, (_) => _refreshVisible());
+    }
   }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshVisible() async {
+    if (_refreshing ||
+        busy ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused ||
+        ModalRoute.isCurrentOf(context) == false ||
+        !_atTop)
+      return;
+    _refreshing = true;
+    final request = generation;
+    try {
+      final page = await widget.fetch(0, size + 1);
+      if (!mounted ||
+          request != generation ||
+          !_atTop ||
+          ModalRoute.isCurrentOf(context) == false)
+        return;
+      setState(() {
+        more = appendPage(items..clear(), page, size, widget.itemId);
+        failed = false;
+      });
+    } catch (_) {
+      // Keep the current list on transient errors and retry on the next tick.
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  bool get _atTop => _scroll.hasClients && _scroll.offset == 0;
 
   Future<void> _load({bool reset = false}) async {
     if (!mounted || (!reset && (busy || !more))) return;
@@ -91,6 +138,7 @@ class _PagedListState<T> extends State<PagedList<T>> {
       ]);
     },
     child: ListView.builder(
+      controller: widget.refreshInterval == null ? null : _scroll,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
       itemCount: 1 + items.length + (more || items.isEmpty ? 1 : 0),

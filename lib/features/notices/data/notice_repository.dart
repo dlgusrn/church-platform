@@ -13,7 +13,8 @@ abstract interface class NoticeRepository {
 }
 
 class NoticeDataException implements Exception {
-  const NoticeDataException(this.message);
+  const NoticeDataException(this.message, {this.statusCode});
+  final int? statusCode;
   final String message;
   @override
   String toString() => message;

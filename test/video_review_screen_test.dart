@@ -117,7 +117,7 @@ class _ReviewRepository extends MockVideoRepository {
     'title': video.title,
     'description': null,
     'source_type': 'synology',
-    'recorded_at': video.recordedAt.toUtc().toIso8601String(),
+    'recorded_at': video.recordedAt?.toUtc().toIso8601String(),
     'duration_seconds': null,
     'thumbnail_ref': null,
     'is_published': video.isPublished,

@@ -1,3 +1,4 @@
+import 'notice_read.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
@@ -66,6 +67,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
         ],
       ),
       body: PagedList<Notice>(
+        refreshInterval: const Duration(seconds: 30),
         itemId: (item) => item.id,
         key: ValueKey((
           state.activeMembership?.id,
@@ -117,10 +119,9 @@ class _NoticeListItem extends StatelessWidget {
           horizontal: AppSpacing.lg,
           vertical: AppSpacing.sm,
         ),
-        title: Text(
-          notice.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
+        title: NoticeTitle(
+          notice,
+          lines: 2,
           style: Theme.of(context).textTheme.titleMedium,
         ),
         subtitle: Padding(

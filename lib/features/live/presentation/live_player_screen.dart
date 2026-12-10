@@ -39,6 +39,7 @@ class _LivePlayerScreenState extends State<LivePlayerScreen>
     with WidgetsBindingObserver {
   Timer? _timer;
   bool _checking = false;
+  bool _reporting = false;
   bool _failed = false;
   String? _finished;
 
@@ -67,6 +68,19 @@ class _LivePlayerScreenState extends State<LivePlayerScreen>
     }
   }
 
+  Future<void> _report(LivePresenceReporter reporter) async {
+    final revision = widget.live.streamRevision;
+    if (_reporting || revision == null) return;
+    _reporting = true;
+    try {
+      await reporter.reportPresence(widget.live.churchId, widget.grant, revision);
+    } catch (_) {
+      // A failed presence update must not interrupt playback. Retry next poll.
+    } finally {
+      _reporting = false;
+    }
+  }
+
   Future<void> _check() async {
     if (_checking || _finished != null) return;
     final state = AppScope.of(context);
@@ -84,10 +98,18 @@ class _LivePlayerScreenState extends State<LivePlayerScreen>
         message = '생방송이 종료되었습니다.';
       } else if (current.id != live.id ||
           current.churchId != live.churchId ||
+          current.startedAt != live.startedAt ||
+          (live.streamRevision != null && current.streamRevision != live.streamRevision) ||
           (current.youtubeUrl.isNotEmpty &&
               liveVideoId(current.youtubeUrl) !=
                   liveVideoId(widget.grant.youtubeUrl ?? live.youtubeUrl))) {
         message = '방송이 변경되었습니다. 다시 입장해주세요.';
+      }
+      final reporter = state.liveAccessService;
+      if (message == null && _timer?.isActive == true &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          reporter is LivePresenceReporter) {
+        unawaited(_report(reporter as LivePresenceReporter));
       }
       if (_failed || message != null) {
         setState(() {

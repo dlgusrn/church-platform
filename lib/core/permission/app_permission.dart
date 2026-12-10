@@ -1,5 +1,6 @@
 enum AppPermission {
   liveAccess('live.access', '생방송시청(기존)'),
+  liveMonitor('live.monitor', '방송 및 접속자 보기'),
   liveManage('live.manage', '생방송 관리'),
   vodView('vod.view', '다시보기 시청'),
   mediaVideoView('media.video.view', '영상 조회'),
@@ -57,7 +58,6 @@ enum AppPermission {
 }
 
 const videoNavigationPermissions = {
-  AppPermission.vodView,
   AppPermission.mediaVideoView,
 };
 const expensePermissions = {
@@ -66,8 +66,8 @@ const expensePermissions = {
   AppPermission.expenseUpdate,
   AppPermission.expenseApprove,
 };
+// Read-only notices are available from Home and More.
 const workNavigationPermissions = {
-  AppPermission.noticeView,
   AppPermission.noticeCreate,
   AppPermission.noticeUpdate,
   AppPermission.noticeDelete,

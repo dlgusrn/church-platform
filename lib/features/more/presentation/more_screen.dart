@@ -1,3 +1,4 @@
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -11,19 +12,14 @@ import '../../auth/presentation/password_reset_screen.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../shared/widgets/overflow_only_scroll_physics.dart';
-import '../../church/data/church_repository.dart';
-import '../../church/presentation/church_profile_screen.dart';
+import '../../church/presentation/admin_tools.dart';
 import '../../church/presentation/membership_admin_screen.dart';
 import '../../church/presentation/role_admin_screen.dart';
 import '../../church/presentation/membership_status_screen.dart';
 import '../../church/presentation/membership_status_view.dart';
 import '../../home/presentation/live_broadcast_admin_screen.dart';
 import '../../home/presentation/worship_schedule_admin_screen.dart';
-import '../../notices/presentation/notices_screen.dart';
 import '../../popup_notices/presentation/popup_notice_admin_screen.dart';
-import '../../video/presentation/youtube_registration_screen.dart';
-import '../../video/presentation/synology_import_screen.dart';
-import '../../video/presentation/video_review_screen.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -33,20 +29,90 @@ class MoreScreen extends StatelessWidget {
     final state = AppScope.of(context);
     final membership = state.currentChurchMembership!;
     final account = state.authRepository;
-    final directory = state.churchRepository;
     final user = state.currentUser!;
-    final canSwitch =
-        user.isPlatformAdmin || state.approvedMemberships.length > 1;
     final permissions = state.effectivePermissions.toList()
       ..sort((a, b) => a.code.compareTo(b.code));
-    final hasManagement = state.hasAny({
-      AppPermission.roleView,
-      AppPermission.memberView,
-      AppPermission.scheduleManage,
-      AppPermission.liveManage,
-      AppPermission.popupNoticeManage,
-      AppPermission.mediaVideoManage,
-    });
+    void open(Widget screen) =>
+        Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => screen));
+    Widget item(String title, IconData icon, Widget Function() screen) =>
+        _MoreMenuItem(title: title, icon: icon, onTap: () => open(screen()));
+    final church = <Widget>[
+      if (user.isPlatformAdmin && account is PasswordResetRepository)
+        item(
+          '회원 비밀번호 초기화',
+          Icons.lock_reset_rounded,
+          () => PasswordResetScreen(
+            repository: account as PasswordResetRepository,
+            issue: true,
+          ),
+        ),
+      if (state.has(AppPermission.memberView))
+        item(
+          '가입 승인 관리',
+          Icons.people_outline_rounded,
+          () => const MembershipAdminScreen(),
+        ),
+      if (account is ApiAuthRepository &&
+          state.has(AppPermission.memberView) &&
+          state.has(AppPermission.roleView) &&
+          state.has(AppPermission.permissionManage))
+        item(
+          '관리자 등록',
+          Icons.person_add_outlined,
+          () => AdminToolScreen(
+            client: account.client,
+            churchId: membership.church.id,
+            churchName: membership.church.name,
+            allowed: permissions.toSet(),
+            history: false,
+          ),
+        ),
+      if (state.has(AppPermission.roleView))
+        item(
+          '역할 및 권한 관리',
+          Icons.admin_panel_settings_outlined,
+          () => RoleAdminScreen(
+            repository: state.roleRepository,
+            churchId: membership.church.id,
+            churchName: membership.church.name,
+            ownRoleId: membership.role?.id,
+            allowed: state.effectivePermissions,
+          ),
+        ),
+      if (state.has(AppPermission.popupNoticeManage))
+        item(
+          '팝업 공지 관리',
+          Icons.campaign_outlined,
+          () => const PopupNoticeAdminScreen(),
+        ),
+      if (account is ApiAuthRepository && state.has(AppPermission.churchManage))
+        item(
+          '이력',
+          Icons.history,
+          () => AdminToolScreen(
+            client: account.client,
+            churchId: membership.church.id,
+            churchName: membership.church.name,
+            allowed: permissions.toSet(),
+            history: true,
+          ),
+        ),
+    ];
+    final worship = <Widget>[
+      if (state.has(AppPermission.scheduleManage))
+        item(
+          '예배 일정 관리',
+          Icons.event_note_outlined,
+          () => const WorshipScheduleAdminScreen(),
+        ),
+      if (state.has(AppPermission.liveManage))
+        item(
+          'LIVE 방송 관리',
+          Icons.live_tv_outlined,
+          () => const LiveBroadcastAdminScreen(),
+        ),
+    ];
     final hasDeveloperTools = state.hasAny({
       AppPermission.memberView,
       AppPermission.memberManage,
@@ -66,7 +132,7 @@ class MoreScreen extends StatelessWidget {
         ),
         children: [
           _ProfileSummary(
-            name: state.currentUser!.name,
+            name: state.currentUser!.displayName ?? state.currentUser!.name,
             churchName: membership.church.name,
             roleOrStatus: membership.isApproved
                 ? membership.roleName
@@ -81,49 +147,26 @@ class MoreScreen extends StatelessWidget {
                   _MoreMenuItem(
                     icon: Icons.notifications_outlined,
                     title: '알림함',
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => InboxScreen(service: account.notifications),
-                    )),
-                  ),
-                if (membership.isApproved &&
-                    directory is ManagedChurchRepository)
-                  _MoreMenuItem(
-                    icon: Icons.church_outlined,
-                    title: '교회 정보',
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => ChurchProfileScreen(
-                          churchId: membership.church.id,
-                          repository: directory,
-                          onSaved: () async {
-                            await state.refreshHomeAndMembership();
-                            await state.loadCatalogs();
-                          },
-                        ),
+                        builder: (_) =>
+                            InboxScreen(service: account.notifications),
                       ),
                     ),
                   ),
                 if (account is AccountRepository)
-                  for (final password in [false, true])
-                    _MoreMenuItem(
-                      icon: password
-                          ? Icons.lock_outline
-                          : Icons.person_outline,
-                      title: password ? '비밀번호 변경' : '내 정보 수정',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => AccountScreen(
-                            user: user,
-                            repository: account,
-                            password: password,
-                            onProfile: state.applyProfile,
-                            onPasswordChanged: () => state.signOut(
-                              notice: '비밀번호를 변경했습니다. 다시 로그인해 주세요.',
-                            ),
-                          ),
-                        ),
-                      ),
+                  item(
+                    '내 정보 수정',
+                    Icons.person_outline,
+                    () => AccountScreen(
+                      user: user,
+                      repository: account,
+                      password: false,
+                      onProfile: state.applyProfile,
+                      onPasswordChanged: () =>
+                          state.signOut(notice: '비밀번호를 변경했습니다. 다시 로그인해 주세요.'),
                     ),
+                  ),
                 _MoreMenuItem(
                   icon: Icons.how_to_reg_outlined,
                   title: '교회 가입 현황',
@@ -133,156 +176,17 @@ class MoreScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (canSwitch)
-                  _MoreMenuItem(
-                    icon: Icons.swap_horiz_rounded,
-                    title: user.isPlatformAdmin ? '전체 교회 관리 및 변경' : '교회 변경',
-                    subtitle: membership.church.name,
-                    onTap: state.requestChurchSelection,
-                  ),
-                if (state.has(AppPermission.noticeView))
-                  _MoreMenuItem(
-                    icon: Icons.campaign_outlined,
-                    title: '공지사항',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const NoticesScreen(),
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
-          if (hasManagement) ...[
-            const SizedBox(height: AppSpacing.sectionGap),
-            _MoreSection(
-              title: '교회 관리',
-              child: _MoreMenuGroup(
-                children: [
-                  if (user.isPlatformAdmin &&
-                      account is PasswordResetRepository)
-                    _MoreMenuItem(
-                      icon: Icons.lock_reset_rounded,
-                      title: '회원 비밀번호 초기화',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => PasswordResetScreen(
-                            repository: account as PasswordResetRepository,
-                            issue: true,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (state.has(AppPermission.memberView))
-                    _MoreMenuItem(
-                      icon: Icons.people_outline_rounded,
-                      title: '회원 및 가입 승인 관리',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const MembershipAdminScreen(),
-                        ),
-                      ),
-                    ),
-                  if (state.has(AppPermission.roleView))
-                    _MoreMenuItem(
-                      icon: Icons.admin_panel_settings_outlined,
-                      title: '역할 및 권한 관리',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => RoleAdminScreen(
-                            repository: state.roleRepository,
-                            churchId: membership.church.id,
-                            churchName: membership.church.name,
-                            ownRoleId: membership.role?.id,
-                            allowed: state.effectivePermissions,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (state.has(AppPermission.scheduleManage))
-                    _MoreMenuItem(
-                      icon: Icons.event_note_outlined,
-                      title: '예배 일정 관리',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const WorshipScheduleAdminScreen(),
-                        ),
-                      ),
-                    ),
-                  if (state.has(AppPermission.liveManage))
-                    _MoreMenuItem(
-                      icon: Icons.live_tv_outlined,
-                      title: 'LIVE 방송 관리',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const LiveBroadcastAdminScreen(),
-                        ),
-                      ),
-                    ),
-                  if (state.has(AppPermission.popupNoticeManage))
-                    _MoreMenuItem(
-                      icon: Icons.campaign_outlined,
-                      title: '팝업공지 관리',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const PopupNoticeAdminScreen(),
-                        ),
-                      ),
-                    ),
-                  if (state.has(AppPermission.mediaVideoManage))
-                    _MoreMenuItem(
-                      icon: Icons.video_library_outlined,
-                      title: '영상 관리',
-                      subtitle: 'YouTube 등록 · NAS 영상 가져오기',
-                      onTap: () => showModalBottomSheet<void>(
-                        context: context,
-                        builder: (sheetContext) => SafeArea(
-                          child: Wrap(
-                            children: [
-                              ListTile(
-                                title: const Text('YouTube 영상 등록'),
-                                onTap: () {
-                                  Navigator.pop(sheetContext);
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) =>
-                                          const YouTubeRegistrationScreen(),
-                                    ),
-                                  );
-                                },
-                              ),
-                              ListTile(
-                                title: const Text('영상 검수 및 공개'),
-                                onTap: () {
-                                  Navigator.pop(sheetContext);
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => const VideoReviewScreen(),
-                                    ),
-                                  );
-                                },
-                              ),
-                              ListTile(
-                                title: const Text('NAS 영상 가져오기'),
-                                onTap: () {
-                                  Navigator.pop(sheetContext);
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) =>
-                                          const SynologyImportScreen(),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+          for (final section in [('교회 관리', church), ('예배 관리', worship)])
+            if (section.$2.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sectionGap),
+              _MoreSection(
+                title: section.$1,
+                child: _MoreMenuGroup(children: section.$2),
               ),
-            ),
-          ],
+            ],
           if (kDebugMode && hasDeveloperTools) ...[
             const SizedBox(height: AppSpacing.sectionGap),
             _DeveloperSection(
@@ -406,12 +310,11 @@ class _MoreMenuItem extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.onTap,
-    this.subtitle,
   });
 
   final IconData icon;
   final String title;
-  final String? subtitle;
+
   final VoidCallback onTap;
 
   @override
@@ -428,9 +331,6 @@ class _MoreMenuItem extends StatelessWidget {
       child: Icon(icon, color: AppColors.primary),
     ),
     title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-    subtitle: subtitle == null
-        ? null
-        : Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis),
     trailing: const ExcludeSemantics(
       child: Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
     ),

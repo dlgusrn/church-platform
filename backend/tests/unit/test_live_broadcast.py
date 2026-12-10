@@ -17,7 +17,7 @@ def test_display_title_uses_date_weekday_and_live_worship_type() -> None:
         youtube_url="https://youtu.be/example",
     )
 
-    assert live_display_title(broadcast) == "2026년 09월 02일(수) 낮예배 생방송"
+    assert live_display_title(broadcast) == "2026년 09월 02일(수) 낮예배"
 
 
 def test_title_override_has_precedence() -> None:

@@ -52,7 +52,7 @@ class _LivePasswordSettingsState extends State<LivePasswordSettings> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('공통 비밀번호를 해제할까요?'),
+          title: const Text('기본 비밀번호를 해제할까요?'),
           content: const Text('승인 대기 회원은 모든 생방송에 새로 입장할 수 없게 됩니다.'),
           actions: [
             TextButton(
@@ -89,7 +89,7 @@ class _LivePasswordSettingsState extends State<LivePasswordSettings> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            configured ? '교회 공통 방송 비밀번호를 저장했습니다.' : '공통 비밀번호를 해제했습니다.',
+            configured ? '기본 비밀번호를 저장했습니다.' : '기본 비밀번호를 해제했습니다.',
           ),
         ),
       );
@@ -102,7 +102,7 @@ class _LivePasswordSettingsState extends State<LivePasswordSettings> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('교회 공통 방송 비밀번호')),
+    appBar: AppBar(title: const Text('기본 비밀번호')),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(20),
@@ -113,7 +113,7 @@ class _LivePasswordSettingsState extends State<LivePasswordSettings> {
           ),
           const SizedBox(height: 12),
           const Text(
-            '현재 방송과 앞으로 등록할 모든 생방송에 적용됩니다. 승인 회원은 바로 시청합니다. 승인 대기 회원은 공통 비밀번호가 설정된 경우에만 입장할 수 있습니다.',
+            '현재 방송과 앞으로 등록할 모든 생방송에 적용됩니다. 승인 회원은 바로 시청합니다. 승인 대기 회원은 기본 비밀번호가 설정된 경우에만 입장할 수 있습니다.',
           ),
           const SizedBox(height: 24),
           if (_configured == null && _error == null)
@@ -160,7 +160,7 @@ class _LivePasswordSettingsState extends State<LivePasswordSettings> {
           if (_configured == true)
             TextButton(
               onPressed: _busy ? null : () => _save(remove: true),
-              child: const Text('공통 비밀번호 해제'),
+              child: const Text('기본 비밀번호 해제'),
             ),
         ],
       ),

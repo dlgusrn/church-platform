@@ -77,6 +77,8 @@ class NoticeService:
         notice = self.notices.get_for_church(notice_id, church_id, for_update=for_update)
         if notice is None:
             raise NotFoundError("Notice not found")
+        if for_update and notice.from_web:
+            raise ForbiddenError("기존 웹 공지사항에서 변경해 주세요.")
         if for_update and notice.audience_scope != "local":
             require_manager(self.session, self.actor, church_id)
         return notice

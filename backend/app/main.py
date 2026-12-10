@@ -1,4 +1,9 @@
 from contextlib import asynccontextmanager
+import os
+from pathlib import Path
+from fastapi.responses import RedirectResponse
+
+from fastapi.staticfiles import StaticFiles
 
 from fastapi import FastAPI, Request, status
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -18,6 +23,24 @@ from app.core.exceptions import (
     PopupNoticeOverlapError,
 )
 from app.services.video_sources.synology.client import close_shared_playback_connections
+
+
+class AdminFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        if path in ("", ".", "index.html") and os.getenv("SKY_ADMIN_REDIRECT") == "1":
+            return RedirectResponse("https://live.sky0808.net/admin/", status_code=302,
+                                    headers={"Cache-Control": "no-store"})
+        response = await super().get_response(path, scope)
+        response.headers.update({
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": (
+                "default-src 'self'; frame-src https://www.youtube-nocookie.com; img-src 'self' blob:; object-src 'none'; "
+                "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+            ),
+        })
+        return response
 
 
 @asynccontextmanager
@@ -42,6 +65,7 @@ def create_app() -> FastAPI:
         )
 
     application.include_router(api_router)
+    application.mount("/admin", AdminFiles(directory=Path(__file__).parent / "admin_web", html=True))
     register_exception_handlers(application)
     return application
 
@@ -50,7 +74,7 @@ def register_exception_handlers(application: FastAPI) -> None:
     @application.exception_handler(InputError)
     async def validation_error(request: Request, exc: InputError) -> JSONResponse:
         # Validation errors can contain the entire submitted account form.
-        if request.url.path.startswith(("/api/v1/auth/", "/api/v1/notifications/")) or request.url.path in {
+        if request.url.path.endswith("/nas") or request.url.path.startswith(("/api/v1/auth/", "/api/v1/notifications/")) or request.url.path in {
             "/api/v1/users/me", "/api/v1/users/me/password",
         }:
             errors = [

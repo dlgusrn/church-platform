@@ -45,7 +45,7 @@ class _LivePasswordScreenState extends State<LivePasswordScreen> {
                 width: 52,
                 height: 52,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE4EFEB),
+                  color: const Color(0xFFEAF0FF),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: const Icon(
@@ -57,7 +57,7 @@ class _LivePasswordScreenState extends State<LivePasswordScreen> {
               Text('생방송 입장', style: Theme.of(context).textTheme.headlineMedium),
               const SizedBox(height: 12),
               const Text(
-                '승인 대기 중에는 교회 공통 방송 비밀번호를 입력해주세요.',
+                '승인 대기 중에는 기본 비밀번호를 입력해주세요.',
                 style: TextStyle(
                   fontSize: 16,
                   height: 1.55,

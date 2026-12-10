@@ -95,11 +95,12 @@ def video_scenario(mysql_session: Session) -> VideoScenario:
     ]
     mysql_session.add_all(memberships)
     mysql_session.flush()
-    mysql_session.add(MembershipPermissionOverride(
-        membership_id=memberships[-1].id,
-        permission_id=permissions["vod.view"].id,
-        effect=PermissionEffect.DENY,
-    ))
+    for code in ("vod.view", "media.video.view"):
+        mysql_session.add(MembershipPermissionOverride(
+            membership_id=memberships[-1].id,
+            permission_id=permissions[code].id,
+            effect=PermissionEffect.DENY,
+        ))
     mysql_session.commit()
     return VideoScenario(church, other_church, *users)
 
@@ -370,8 +371,11 @@ def test_synology_preview_review_filters_and_soft_duplicates(
     assert all(item["needs_review"] for item in review_page)
     assert "possible_duplicate" in review_page[0]["review_reasons"]
     missing_result = service.import_candidates(scenario.church.id, token, [missing_date.source_ref])
-    assert missing_result["needs_review_count"] == 1
-    assert missing_result["imported_count"] == 0
+    assert missing_result["needs_review_count"] == 0
+    assert missing_result["imported_count"] == 1
+    video = mysql_session.get(Video, missing_result["items"][0]["video_id"])
+    assert video.recorded_at is None and not video.is_published
+    service.videos.archive_for_church(scenario.church.id)
 
 
 def test_synology_bulk_import_is_partial_failure_safe_and_snapshot_errors_are_explicit(

@@ -9,6 +9,7 @@ from app.dependencies.permissions import (
 )
 from app.schemas.church import ChurchDetail, ChurchProfile, ChurchResponse
 from app.schemas.membership import (
+    AdminAccountRequest,
     ApprovedMembershipResponse,
     MembershipManagementResponse,
     MembershipPermissionUpdateRequest,
@@ -19,6 +20,8 @@ from app.schemas.role import RoleResponse, RoleWrite
 from app.services.church_service import ChurchService
 from app.services.membership_service import MembershipService
 from app.services.role_service import RoleService
+from app.services import operations
+from app.services.authorization_service import AuthorizationService
 
 router = APIRouter()
 
@@ -49,8 +52,9 @@ def list_approved_memberships(
     q: str = Query("", max_length=150),
     offset: int = Query(0, ge=0),
     limit: int = Query(30, ge=1, le=100),
+    admins_only: bool = False,
 ) -> list[ApprovedMembershipResponse]:
-    return MembershipService(session).list_approved(church_id, q, offset, limit)
+    return MembershipService(session).list_approved(church_id, q, offset, limit, admins_only)
 
 
 @router.get(
@@ -175,3 +179,24 @@ def register_church(
     church_id: int, request: ChurchProfile, current_user: CurrentUser, session: DatabaseSession,
 ) -> ChurchResponse:
     return ChurchService(session).save_profile(church_id, current_user.id, request, create=True)
+
+
+@router.get("/{church_id}/dashboard")
+def dashboard(church_id: int, current_user: CurrentUser, session: DatabaseSession):
+    return operations.dashboard(session, church_id, current_user.id)
+
+
+@router.get("/{church_id}/admin-events")
+def admin_events(church_id: int, current_user: CurrentUser, session: DatabaseSession):
+    AuthorizationService(session).require_church_permission(
+        user_id=current_user.id, church_id=church_id, permission_code="church.manage")
+    return operations.history(session, church_id)
+
+
+@router.post("/{church_id}/administrators", status_code=status.HTTP_201_CREATED)
+def create_administrator(
+    church_id: int, request: AdminAccountRequest, session: DatabaseSession,
+    _manage: PermissionManagePermission, _members: MemberViewPermission,
+    _roles: RoleViewPermission,
+) -> MembershipManagementResponse:
+    return MembershipService(session).create_admin(church_id, request)

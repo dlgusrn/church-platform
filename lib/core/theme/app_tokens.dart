@@ -2,17 +2,17 @@ import 'package:flutter/material.dart';
 
 /// Canonical semantic visual language for church-platform.
 abstract final class AppColors {
-  static const primary = Color(0xFF315C52);
-  static const primaryStrong = Color(0xFF142A25);
-  static const primarySoft = Color(0xFFE4EFEB);
+  static const primary = Color(0xFF355BD8);
+  static const primaryStrong = Color(0xFF16253D);
+  static const primarySoft = Color(0xFFEAF0FF);
   static const background = Color(0xFFFFFFFF);
   static const surface = Color(0xFFFFFFFF);
-  static const surfaceMuted = Color(0xFFF5F7F6);
-  static const border = Color(0xFFE1E7E4);
-  static const divider = Color(0xFFE8ECEA);
-  static const textPrimary = Color(0xFF17211E);
-  static const textSecondary = Color(0xFF6D7774);
-  static const textMuted = Color(0xFF8A9490);
+  static const surfaceMuted = Color(0xFFF5F7FB);
+  static const border = Color(0xFFDCE3EE);
+  static const divider = Color(0xFFE6EBF3);
+  static const textPrimary = Color(0xFF17263E);
+  static const textSecondary = Color(0xFF53647B);
+  static const textMuted = Color(0xFF687990);
   static const textOnPrimary = Color(0xFFFFFFFF);
   static const danger = Color(0xFFB3261E);
   static const dangerSoft = Color(0xFFFDECEC);

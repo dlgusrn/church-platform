@@ -35,7 +35,7 @@ class ApiNoticeRepository
           .map(_notice)
           .toList(growable: false);
     } on ApiException catch (error) {
-      throw NoticeDataException(error.message);
+      throw NoticeDataException(error.message, statusCode: error.statusCode);
     }
   }
 
@@ -62,7 +62,7 @@ class ApiNoticeRepository
     try {
       await client.delete('/api/v1/churches/$churchId/notices/$noticeId');
     } on ApiException catch (error) {
-      throw NoticeDataException(error.message);
+      throw NoticeDataException(error.message, statusCode: error.statusCode);
     }
   }
 
@@ -70,7 +70,7 @@ class ApiNoticeRepository
     try {
       return _notice(await request());
     } on ApiException catch (error) {
-      throw NoticeDataException(error.message);
+      throw NoticeDataException(error.message, statusCode: error.statusCode);
     }
   }
 
@@ -83,6 +83,8 @@ class ApiNoticeRepository
   static Notice _notice(dynamic json) {
     final map = ApiModelMapper.asMap(json);
     return Notice(
+      fromWeb: map['from_web'] == true,
+      hasImage: map['has_image'] == true,
       audience: NoticeAudience.parse(map['audience']),
       id: '${map['id']}',
       churchId: '${map['church_id']}',

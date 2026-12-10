@@ -22,6 +22,8 @@ abstract interface class HomeRepository {
     String scheduleId,
     WorshipScheduleDraft draft,
   );
+  Future<void> deleteWorshipSchedule(String churchId, String scheduleId);
+
   Future<List<LiveBroadcast>> getLiveBroadcasts(String churchId);
   Future<LiveBroadcast> createLiveBroadcast(
     String churchId,

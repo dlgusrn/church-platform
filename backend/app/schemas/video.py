@@ -73,7 +73,7 @@ class VideoUpdate(BaseModel):
     @model_validator(mode="after")
     def reject_null_values(self) -> Self:
         # Nullable reference/text fields deliberately accept null to clear them.
-        for field in self.model_fields_set - {"description", "thumbnail_ref", "category_id", "collection_id", "duration_seconds"}:
+        for field in self.model_fields_set - {"description", "thumbnail_ref", "category_id", "collection_id", "duration_seconds", "recorded_at"}:
             if getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
         return self
@@ -92,7 +92,7 @@ class VideoRead(BaseModel):
     # Synology references are internal root-relative NAS paths.  They are
     # deliberately omitted from the member-facing library response.
     source_ref: str | None
-    recorded_at: datetime
+    recorded_at: datetime | None
     duration_seconds: int | None
     thumbnail_ref: str | None
     is_published: bool

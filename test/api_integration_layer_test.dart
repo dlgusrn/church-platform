@@ -89,7 +89,8 @@ void main() {
 
   test('LIVE 입장 비밀번호는 요청 본문으로 전송하고 응답 주소로 재생한다', () async {
     final transport = FakeHttpTransport([
-      jsonResponse(200, {'youtube_url': 'https://youtu.be/example'}),
+      jsonResponse(200, {'youtube_url': 'https://youtu.be/example', 'proof': 'ticket'}),
+      jsonResponse(200, {'ok': true}),
     ]);
     final service = ApiLiveAccessService(
       apiClient(transport, MemoryTokenStore()..accessToken = 'access'),
@@ -99,9 +100,13 @@ void main() {
     );
     final request = transport.requests.single;
     expect(request.uri.path, '/api/v1/churches/2/live-broadcasts/7/enter');
-    expect(request.uri.query, isEmpty);
+    expect(request.uri.queryParameters, {'with_presence': 'true'});
     expect(jsonDecode(request.body!), {'password': '012345'});
-    expect(grant?.youtubeUrl, 'https://youtu.be/example');
+    await service.reportPresence('2', grant!, 'current-run');
+    final pulse = transport.requests.last;
+    expect(pulse.uri.path, '/api/v1/churches/2/live-broadcasts/7/presence');
+    expect(jsonDecode(pulse.body!), {'stream_revision': 'current-run', 'proof': 'ticket'});
+    expect(grant.youtubeUrl, 'https://youtu.be/example');
   });
 
   test('한글이 포함된 JSON request body를 UTF-8 bytes로 전송한다', () async {

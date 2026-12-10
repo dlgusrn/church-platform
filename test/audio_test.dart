@@ -36,16 +36,12 @@ class LibraryFake extends Fake implements AudioRepository {
 }
 
 void main() {
-  testWidgets('NAS 폴더를 탐색하고 비공개로 등록한 뒤 주소 없이 수정한다', (t) async {
-    final repo = LibraryFake();
+  testWidgets('관리자도 등록 버튼 없이 기존 NAS 음성만 수정한다', (t) async {
+    final repo = LibraryFake()
+      ..rows.add(const AudioItem(2, '주일', '', '', false));
     await t.pumpWidget(
       MaterialApp(
-        home: AudioLibrary(
-          repo: repo,
-          church: '1',
-          manage: true,
-          canBrowse: true,
-        ),
+        home: AudioLibrary(repo: repo, church: '1', manage: true),
       ),
     );
     await t.pumpAndSettle();
@@ -54,10 +50,8 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap(find.text('NAS 등록'));
-    await tap(find.text('설교'));
-    await tap(find.text('주일.mp3'));
-    await tap(find.text('등록').last);
+    expect(find.text('NAS 등록'), findsNothing);
+    expect(find.text('등록'), findsNothing);
     expect(find.text('주일'), findsOneWidget);
     expect(find.text('비공개'), findsOneWidget);
     await tap(find.byTooltip('수정'));
@@ -93,7 +87,10 @@ void main() {
     expect(find.byTooltip('수정'), findsNothing);
   });
   testWidgets('비공개 등록, 공개 전환, 삭제 확인', (t) async {
-    final repo = LibraryFake();
+    final repo = LibraryFake()
+      ..rows.add(
+        const AudioItem(3, '설교', '', 'https://example.org/a.mp3', false),
+      );
     await t.pumpWidget(
       MaterialApp(
         home: AudioLibrary(repo: repo, church: '1', manage: true),
@@ -106,13 +103,6 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap(find.text('등록'));
-    await t.enterText(find.byType(TextFormField).first, '설교');
-    await t.enterText(
-      find.byType(TextFormField).last,
-      'https://example.org/a.mp3',
-    );
-    await tap(find.text('저장'));
     expect(find.text('비공개'), findsOneWidget);
     await tap(find.byTooltip('수정'));
     await tap(find.text('교회에 공개'));

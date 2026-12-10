@@ -76,3 +76,18 @@ def delete_notice(
 ) -> Response:
     NoticeService(session, current_user.id).delete(church_id, notice_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{notice_id}/image")
+def notice_image(church_id: int, notice_id: int, _membership: ApprovedChurchMembership,
+                 _permission: NoticeViewPermission, current_user: CurrentUser,
+                 session: DatabaseSession) -> Response:
+    from app.core.exceptions import NotFoundError
+
+    service = NoticeService(session, current_user.id)
+    service.get_notice(church_id, notice_id)
+    item = service.notices.visible(notice_id, church_id)
+    if item is None or not item.image_type or not item.image_data:
+        raise NotFoundError("Notice image not found")
+    return Response(item.image_data, media_type=item.image_type,
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})

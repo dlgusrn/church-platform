@@ -169,7 +169,7 @@ python -m app.scripts.seed_permissions
 ```
 
 - Permission: 31개 (`live.manage` 포함)
-- `member`: `live.access`, `vod.view`
+- `member`: `live.access`, `vod.view`, `notice.view`
 - `staff`: 앱의 직원 기본 Permission 11개
 - `admin`: 전체 Permission
 
@@ -332,7 +332,7 @@ current 응답은 승인 여부를 `viewer_approved`로 표시합니다. 승인 
 승인 대기 회원은 공통 비밀번호가 설정된 경우 방송 중에 enter로 `{"password":"012345"}`를 보내고
 확인에 성공하면 재생 주소를 받습니다. 배포 순서는 [개발 진행표](../STABILITY.md)를 참고하세요.
 
-current LIVE는 `status=live`인 방송 중 방송 날짜와 id가 가장 최근인 하나만 반환합니다.
+교회별로 예정 방송은 여러 건 등록할 수 있습니다. 방송 중인 예배가 있으면 다른 방송의 시작 요청은 HTTP 409로 거절합니다. 기존 방송을 종료한 뒤 다음 방송을 시작하세요.
 `scheduled`와 `ended`는 반환하지 않습니다.
 
 대상이 없으면 `200`과 JSON `null`을 반환합니다. 표시 제목은 `title_override`가 우선이며,

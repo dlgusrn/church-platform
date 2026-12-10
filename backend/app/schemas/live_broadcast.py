@@ -35,7 +35,13 @@ class LiveEntryRequest(BaseModel):
     password: EntryPassword = Field(repr=False)
 
 
+class PresenceRequest(BaseModel):
+    stream_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    proof: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
 class LiveEntryResponse(BaseModel):
+    proof: str | None = None
     youtube_url: str
 
 
@@ -119,6 +125,7 @@ class LiveBroadcastUpdateRequest(_LiveWorshipTypeFields):
 
 class LiveBroadcastResponse(BaseModel):
     viewer_approved: bool | None = None
+    stream_revision: str
     has_entry_password: bool
     id: int
     church_id: int

@@ -1,3 +1,5 @@
+from pathlib import PurePosixPath
+
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -24,6 +26,7 @@ from app.schemas.video import (
 )
 from app.models.video import VideoSourceType
 from app.services.video_sources import parse_youtube_url
+from app.services.video_sources.synology.parser import dated_title
 from app.services.permission_service import get_permission_breakdown
 
 
@@ -282,8 +285,10 @@ class VideoService:
     @staticmethod
     def _video_response(video: Video, *, public: bool = False) -> VideoRead:
         response = VideoRead.model_validate(video)
-        if public and video.source_type == VideoSourceType.SYNOLOGY:
-            response.source_ref = None
+        if video.source_type == VideoSourceType.SYNOLOGY:
+            response.title = dated_title(PurePosixPath(video.source_ref).stem, video.title)
+            if public:
+                response.source_ref = None
         if video.source_type == VideoSourceType.YOUTUBE:
             response.playback = {"type": "youtube", "video_id": video.source_ref}
         return response

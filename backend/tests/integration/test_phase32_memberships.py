@@ -190,6 +190,8 @@ def test_approval_effective_permissions_and_validation(
     assert approve.json()["effective_permissions"] == [
         "live.access",
         "media.audio.view",
+        "media.video.view",
+        "notice.view",
     ]
     mysql_session.expire_all()
     stored_overrides = mysql_session.scalars(
@@ -214,6 +216,8 @@ def test_approval_effective_permissions_and_validation(
     assert memberships.json()[0]["effective_permissions"] == [
         "live.access",
         "media.audio.view",
+        "media.video.view",
+        "notice.view",
     ]
 
     overlap = client.patch(
@@ -388,13 +392,13 @@ def test_approved_member_role_change_and_restore(
     )
     assert approved.status_code == 200
     original = approved.json()
-    assert "notice.view" not in original["effective_permissions"]
+    assert "notice.view" in original["effective_permissions"]
     staff = mysql_session.scalar(
         select(Role).where(Role.church_id.is_(None), Role.code == "staff")
     )
     assert staff is not None
 
-    for role, can_view_notices in [(staff, True), (scenario.member_role, False)]:
+    for role, can_view_schedule in [(staff, True), (scenario.member_role, False)]:
         saved = client.patch(
             f"{target}/permissions", headers=admin, json={"role_id": role.id}
         )
@@ -407,7 +411,8 @@ def test_approved_member_role_change_and_restore(
         assert current["status"] == "approved"
         assert current["approved_at"] == original["approved_at"]
         assert current["role"]["id"] == role.id
-        assert ("notice.view" in current["effective_permissions"]) == can_view_notices
+        assert "notice.view" in current["effective_permissions"]
+        assert ("schedule.view" in current["effective_permissions"]) == can_view_schedule
         assert current["effective_permissions"] == saved.json()["effective_permissions"]
     assert current["effective_permissions"] == original["effective_permissions"]
 

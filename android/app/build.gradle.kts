@@ -53,5 +53,6 @@ if (file("google-services.json").isFile) {
 }
 
 dependencies {
+    implementation("androidx.media3:media3-ui:1.9.2")
     implementation("com.google.firebase:firebase-messaging:24.1.2")
 }

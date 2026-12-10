@@ -48,11 +48,11 @@ class LiveEntryTest(TestCase):
             self.assertFalse(live.has_entry_password)
             service.set_password(1, "012345")
             self.assertFalse(service.password_status(2).has_entry_password)
-            second = service.create(1, LiveBroadcastCreateRequest(
+            second = service.create(2, LiveBroadcastCreateRequest(
                 broadcast_date="2026-12-03", worship_type="special", status="live",
                 youtube_url=video,
             ))
-            self.assertEqual(service.enter(1, second.id, 1, "012345"), video)
+            self.assertFalse(second.has_entry_password)
             self.assertTrue(service.current(1, 1).has_entry_password)
             self.assertEqual(service.current(1, 1).youtube_url, "")
             self.assertEqual(service.enter(1, live.id, 1, "012345"), video)
@@ -74,7 +74,6 @@ class LiveEntryTest(TestCase):
             service.update(1, live.id, LiveBroadcastUpdateRequest(title_override="새 제목"))
             self.assertEqual(service.enter(1, live.id, 1, "012345"), video)
             service.set_password(1, "654321")
-            self.assertEqual(service.enter(1, second.id, 1, "654321"), video)
             with self.assertRaises(ForbiddenError):
                 service.enter(1, live.id, 1, "012345")
             self.assertEqual(service.enter(1, live.id, 1, "654321"), video)

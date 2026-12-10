@@ -3,7 +3,7 @@ from pathlib import PurePosixPath
 import httpx
 from fastapi import HTTPException
 
-from app.core.config import get_settings
+from app.services.nas_settings import get_settings
 from app.core.exceptions import RequestValidationError
 from app.services.video_sources.synology.client import SynologyError, SynologyFileStationClient
 

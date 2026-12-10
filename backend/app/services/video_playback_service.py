@@ -12,7 +12,7 @@ import httpx
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.services.nas_settings import get_settings
 from app.core.exceptions import AuthenticationError, ForbiddenError, NotFoundError, RequestValidationError
 from app.core.security import create_video_playback_token, decode_token
 from app.models.enums import MembershipStatus
@@ -99,11 +99,15 @@ class VideoPlaybackService:
 
     async def stream_prepared(
         self, descriptor: PlaybackStreamDescriptor, *, range_header: str | None, method: str,
+        connection: dict | None = None,
     ) -> StreamingResponse:
         """Stream an already-authorized descriptor without touching the DB session."""
         self.validate_range(range_header)
         logger.debug("[PLAYBACK] range=%s", "yes" if range_header else "no")
-        client = self._download_client_for_source_ref(descriptor.source_ref)
+        client = (self.download_client_factory(
+            connection["base_url"], connection["username"], connection["password"],
+            verify=get_settings().synology_tls_verify, shared=True,
+        ) if connection else self._download_client_for_source_ref(descriptor.source_ref))
         try:
             await client.connect()
             upstream = await client.open_download(

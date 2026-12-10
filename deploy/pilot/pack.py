@@ -14,7 +14,7 @@ output.parent.mkdir(exist_ok=True)
 files = [backend / name for name in ("requirements.txt", "alembic.ini", "alembic/script.py.mako")]
 for folder in ("app", "alembic"):
     files.extend(sorted((backend / folder).rglob("*.py")))
-files.extend(backend / "app/admin_web" / name for name in ("admin.js", "admin.css", "index.html"))
+files.extend(backend / "app/admin_web" / name for name in ("admin.js", "admin.css", "index.html", "church-logo.png"))
 def server_file(entry):
     # Do not carry Mac user IDs or local permissions onto the server.
     entry.uid = entry.gid = 0

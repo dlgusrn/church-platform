@@ -58,6 +58,9 @@ def get_permission_breakdown(membership: ChurchMembership) -> PermissionBreakdow
             for override in membership.permission_overrides
         ],
     )
+    # Broadcast operators already see the dashboard and may delegate read-only viewing.
+    if "live.manage" in effective_permissions:
+        effective_permissions.add("live.monitor")
     return PermissionBreakdown(
         role_permissions=role_permissions,
         granted_permissions=granted_permissions,

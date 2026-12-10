@@ -18,6 +18,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('주소가 숨겨져도 동일 방송의 영상 교체를 감지한다', (tester) async {
+    final source = await _watch(tester);
+    source.live = _watchLive(source.live!.churchId, 'first', revision: 'next', url: '');
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(find.text('방송이 변경되었습니다. 다시 입장해주세요.'), findsOneWidget);
+  });
+
+  testWidgets('같은 방송을 빠르게 재시작해도 다시 입장하도록 안내한다', (tester) async {
+    final source = await _watch(tester);
+    source.live = _watchLive(source.live!.churchId, 'first', startedAt: DateTime(2026, 12));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(find.text('방송이 변경되었습니다. 다시 입장해주세요.'), findsOneWidget);
+  });
+
   test('예배 시간은 자정과 정오를 구분해 12시간제로 표시한다', () {
     expect(formatWorshipTime(0, 5), 'AM 12:05');
     expect(formatWorshipTime(10, 20), 'AM 10:20');
@@ -177,7 +193,7 @@ void main() {
     expect(find.text('주일 · 주일예배'), findsOneWidget);
     expect(find.text('AM 11:00'), findsOneWidget);
     expect(find.text('주일예배'), findsNothing);
-    expect(find.text('최근 공지사항'), findsNothing);
+    expect(find.text('최근 공지사항'), findsOneWidget);
     expect(find.text('최근 영상'), findsOneWidget);
   });
 
@@ -203,7 +219,7 @@ void main() {
     expect(find.text('홈 공지'), findsOneWidget);
   });
 
-  testWidgets('schedule.view 없이도 approved Home load는 예배시간을 요청하고 공지를 요청하지 않는다', (
+  testWidgets('schedule.view 없이도 approved Home load는 예배시간과 성도 공지를 요청한다', (
     tester,
   ) async {
     final store = MockAppDataStore();
@@ -225,7 +241,7 @@ void main() {
     expect(state.has(AppPermission.scheduleView), isFalse);
     expect(homeRepository.homeLoads, 1);
     expect(homeRepository.includeSchedules, isTrue);
-    expect(noticeRepository.listFetches, 0);
+    expect(noticeRepository.listFetches, 1);
     expect(await state.loadManagedWorshipSchedules(), isEmpty);
 
     await tester.pumpWidget(
@@ -236,6 +252,9 @@ void main() {
     );
     expect(find.text('예배시간 안내'), findsOneWidget);
     expect(find.text('주일 · 모든 성도를 위한 예배'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 30));
+    expect(noticeRepository.listFetches, 2);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('홈은 일반 viewport에서 본문을 스크롤하지 않는다', (tester) async {
@@ -373,13 +392,17 @@ LiveBroadcast _broadcast(LiveBroadcastStatus status) => LiveBroadcast(
   status: status,
 );
 
-LiveBroadcast _watchLive(String churchId, String id) => LiveBroadcast(
+LiveBroadcast _watchLive(String churchId, String id, {
+  String revision = 'original', String url = 'fixture', DateTime? startedAt,
+}) => LiveBroadcast(
+  streamRevision: revision,
+  startedAt: startedAt,
   id: id,
   churchId: churchId,
   displayTitle: '예배',
   worshipType: LiveWorshipType.day,
   broadcastDate: DateTime(2026),
-  youtubeUrl: 'fixture',
+  youtubeUrl: url,
   status: LiveBroadcastStatus.live,
 );
 

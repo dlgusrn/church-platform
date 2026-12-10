@@ -49,6 +49,8 @@ class NoticeUpdateRequest(BaseModel):
 
 
 class NoticeResponse(BaseModel):
+    from_web: bool = False
+    has_image: bool = False
     audience: NoticeAudience | None = None
     model_config = ConfigDict(from_attributes=True)
 

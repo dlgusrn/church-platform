@@ -52,27 +52,25 @@ class VideoDetail extends StatelessWidget {
     body: ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        AspectRatio(
-          aspectRatio: 16 / 9,
-          child: ClipRRect(
-            borderRadius: AppRadii.card,
-            child: switch (video.sourceType) {
-              VideoSourceType.youtube => YouTubePreview(
-                videoId: video.sourceRef,
-              ),
-              VideoSourceType.synology => SynologyVideoPlayer(video: video),
-              _ => Thumbnail(
+        ClipRRect(
+          borderRadius: AppRadii.card,
+          child: switch (video.sourceType) {
+            VideoSourceType.youtube => YouTubePreview(videoId: video.sourceRef),
+            VideoSourceType.synology => SynologyVideoPlayer(video: video),
+            _ => AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Thumbnail(
                 video: video,
                 width: double.infinity,
                 height: double.infinity,
               ),
-            },
-          ),
+            ),
+          },
         ),
         const SizedBox(height: 24),
-        Text(video.title, style: Theme.of(context).textTheme.headlineMedium),
+        Text(video.listTitle, style: Theme.of(context).textTheme.headlineMedium),
         const SizedBox(height: 8),
-        Text(dateLabel(video.recordedAt)),
+        Text(video.listSubtitle),
         if (category != null || collection != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),

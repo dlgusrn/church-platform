@@ -1,9 +1,15 @@
+import '../../../shared/widgets/media_playback.dart';
+import '../../../shared/widgets/playback_controls.dart';
+import '../../../shared/widgets/nas_folders.dart';
+import '../data/api_video_repository.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../../app/app_scope.dart';
+import '../../../core/permission/app_permission.dart';
 import '../../../shared/widgets/paged_list.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../data/video_repository.dart';
@@ -13,13 +19,40 @@ part 'video_widgets.dart';
 part 'video_detail.dart';
 part 'video_players.dart';
 
-class VideoScreen extends StatefulWidget {
+class VideoScreen extends StatelessWidget {
   const VideoScreen({super.key});
   @override
-  State<VideoScreen> createState() => _VideoScreenState();
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final repo = state.videoRepository;
+    final id = state.activeMembership?.church.id;
+    if (id == null || !state.has(AppPermission.mediaVideoView))
+      return const SizedBox.shrink();
+    if (repo is! ApiVideoRepository) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('영상')),
+        body: const _PublishedVideos(),
+      );
+    }
+    return NasFolders(
+      key: ValueKey((id, state.currentUser?.id)),
+      client: repo.client,
+      church: id,
+      kind: 'video',
+      player: (path, title, source) => SingleChildScrollView(
+        child: SynologyVideoPlayer.folder(id, path, source, label: title),
+      ),
+    );
+  }
 }
 
-class _VideoScreenState extends State<VideoScreen> {
+class _PublishedVideos extends StatefulWidget {
+  const _PublishedVideos();
+  @override
+  State<_PublishedVideos> createState() => _VideoScreenState();
+}
+
+class _VideoScreenState extends State<_PublishedVideos> {
   VideoFilters filters = const VideoFilters();
   int revision = 0;
   List<VideoArchive> archive = const [];
@@ -91,21 +124,26 @@ class _VideoScreenState extends State<VideoScreen> {
     final id = churchId;
     final selected = filters;
     return Scaffold(
-      appBar: AppBar(
-        title: const Align(alignment: Alignment.centerLeft, child: Text('영상')),
-        titleSpacing: AppSpacing.pageHorizontal,
-      ),
       body: repo == null || id == null
           ? const _Empty(filtered: false)
           : PagedList<VideoItem>(
               itemId: (item) => item.id,
               key: ValueKey((id, revision)),
-              fetch: (offset, limit) => repo.page(id, filters: selected,
-                  offset: offset, limit: limit),
+              fetch: (offset, limit) => repo.page(
+                id,
+                filters: selected,
+                offset: offset,
+                limit: limit,
+              ),
               refreshHeader: load,
-              header: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              header: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   if (error != null)
-                    TextButton(onPressed: load, child: const Text('분류 다시 불러오기')),
+                    TextButton(
+                      onPressed: load,
+                      child: const Text('분류 다시 불러오기'),
+                    ),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
@@ -138,7 +176,8 @@ class _VideoScreenState extends State<VideoScreen> {
                                   ? null
                                   : pickCategory,
                             ),
-                            if (filters.year != null || filters.collectionId != null ||
+                            if (filters.year != null ||
+                                filters.collectionId != null ||
                                 filters.categoryId != null)
                               TextButton(
                                 onPressed: () =>
@@ -179,11 +218,20 @@ class _VideoScreenState extends State<VideoScreen> {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 12),
-              ]),
-              empty: _Empty(filtered: filters.year != null ||
-                  filters.categoryId != null || filters.collectionId != null),
-              item: (video) => _tile(context, video, category(video.categoryId),
-                  collection(video.collectionId)),
+                ],
+              ),
+              empty: _Empty(
+                filtered:
+                    filters.year != null ||
+                    filters.categoryId != null ||
+                    filters.collectionId != null,
+              ),
+              item: (video) => _tile(
+                context,
+                video,
+                category(video.categoryId),
+                collection(video.collectionId),
+              ),
             ),
     );
   }

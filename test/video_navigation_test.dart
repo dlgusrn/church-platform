@@ -7,7 +7,7 @@ void main() {
       NavigationPolicy.available(permissions)
           .any((item) => item.key == AppDestinationKey.video);
   test('video navigation requires a read permission', () {
-    expect(hasVideo({AppPermission.vodView}), isTrue);
+    expect(hasVideo({AppPermission.vodView}), isFalse);
     expect(hasVideo({AppPermission.mediaVideoView}), isTrue);
     expect(hasVideo(const {}), isFalse);
     expect(hasVideo({AppPermission.mediaVideoDownload}), isFalse);

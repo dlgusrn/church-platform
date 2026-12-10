@@ -59,7 +59,7 @@ class _Directory extends Fake implements ManagedChurchRepository {
 }
 
 void main() {
-  testWidgets('교회가 한 곳이어도 최상위 관리자는 등록 화면을 열 수 있다', (tester) async {
+  testWidgets('최상위 관리자도 앱에서는 교회 등록 메뉴가 없다', (tester) async {
     final fixture = createFixture(directory: _Directory());
     final user = fixture.store.userById('user-b')!;
     fixture.state
@@ -76,18 +76,14 @@ void main() {
     await tester.pumpWidget(
       appFor(fixture.state, const ChurchSelectionScreen()),
     );
-    await tester.tap(find.text('새 교회 등록'));
-    await tester.pumpAndSettle();
-    expect(find.byType(TextFormField), findsWidgets);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    expect(find.text('새 교회 등록'),findsNothing);
     expect(
       fixture.state.activeMembership?.id,
       user.approvedMemberships.single.id,
     );
   });
 
-  testWidgets('전체 교회 검색과 정보 조회는 현재 교회를 유지한다', (tester) async {
+  testWidgets('교회 검색 중에는 현재 교회를 유지하며 정보 수정은 숨긴다', (tester) async {
     final directory = _Directory();
     final fixture = createFixture(directory: directory);
     final user = fixture.store.userById('user-c')!;
@@ -106,7 +102,7 @@ void main() {
     await tester.pumpWidget(
       appFor(fixture.state, const ChurchSelectionScreen()),
     );
-    expect(find.text('새 교회 등록'), findsOneWidget);
+    expect(find.text('새 교회 등록'), findsNothing);
     await tester.enterText(find.byType(TextField), '없는 교회');
     await tester.pump();
     expect(find.text('검색 결과 0곳'), findsOneWidget);
@@ -118,10 +114,8 @@ void main() {
     );
     await tester.enterText(find.byType(TextField), other.church.name);
     await tester.pump();
-    await tester.tap(find.text('정보'));
-    await tester.pumpAndSettle();
-    expect(directory.opened, other.church.id);
-    expect(find.text('교회 정보 수정'), findsOneWidget);
+    expect(find.text('정보'),findsNothing);
+    expect(find.text('전체 교회 관리 및 변경'),findsNothing);
     expect(fixture.state.activeMembership?.id, first.id);
   });
 

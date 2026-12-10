@@ -4,6 +4,7 @@ from typing import Self
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.enums import MembershipStatus
+from app.schemas.auth import RegisterRequest
 from app.schemas.church import ChurchResponse
 
 
@@ -17,6 +18,7 @@ class RoleSummary(BaseModel):
 class UserSummary(BaseModel):
     id: int
     name: str
+    display_name: str | None = None
     email: str | None
     phone: str | None
 
@@ -74,3 +76,7 @@ class MembershipManagementResponse(MembershipResponse):
     role_permissions: list[str]
     granted_permissions: list[str]
     denied_permissions: list[str]
+
+
+class AdminAccountRequest(MembershipPermissionUpdateRequest):
+    account: RegisterRequest

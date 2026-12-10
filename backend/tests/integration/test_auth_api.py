@@ -138,6 +138,12 @@ def test_login_me_and_refresh_rotation(client: TestClient, mysql_session: Sessio
         json={"refresh_token": tokens["refresh_token"]},
     ).status_code == 401
 
+    # Refreshing the first device must leave the second device signed in.
+    assert client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": phone_login.json()["refresh_token"]},
+    ).status_code == 200
+
     stored_tokens = mysql_session.scalars(select(RefreshToken)).all()
     assert stored_tokens
     assert all(token.token_hash != tokens["refresh_token"] for token in stored_tokens)

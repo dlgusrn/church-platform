@@ -204,6 +204,14 @@ def synology_preview(
     return SynologyPreviewRead(snapshot_token=token, summary=summary, candidates=candidates, folder_facets=folder_facets, selectable_source_refs=selectable_source_refs, offset=offset, limit=limit)
 
 
+@videos_router.post("/synology/catalog")
+def synology_catalog(church_id: int, current_user: CurrentUser, session: DatabaseSession) -> dict:
+    service = VideoService(session)
+    service._require_church(church_id)
+    service._require_manage_permission(church_id, current_user.id)
+    return SynologyImportService(session).catalog(church_id)
+
+
 @videos_router.post("/synology/import", response_model=SynologyImportRead)
 def synology_import(church_id: int, request: SynologyImportRequest, current_user: CurrentUser, session: DatabaseSession) -> SynologyImportRead:
     service = VideoService(session); service._require_church(church_id); service._require_manage_permission(church_id, current_user.id)

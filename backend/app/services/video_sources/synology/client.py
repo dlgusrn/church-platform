@@ -79,6 +79,36 @@ class SynologyFileStationClient:
             self.close()
             raise SynologyError("Synology connection failed") from exc
 
+    async def upload(self, folder, name, mime, size, chunks):
+        # DSM expects file content last. Omitting overwrite makes conflicts errors.
+        from uuid import uuid4
+        boundary = uuid4().hex
+        fields = dict(api="SYNO.FileStation.Upload", version="2", method="upload",
+                      path=folder, create_parents="false")
+        prefix = "".join(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
+            for k,v in fields.items()
+        )
+        start = (prefix + f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+                 f'Content-Type: {mime}\r\n\r\n').encode()
+        end = f'\r\n--{boundary}--\r\n'.encode()
+
+        async def body():
+            yield start
+            async for chunk in chunks:
+                if chunk:
+                    yield chunk
+            yield end
+
+        async with httpx.AsyncClient(timeout=120, trust_env=False) as client:
+            response = await client.post(self.base_url + "/webapi/entry.cgi", params={"_sid": self._sid},
+                headers={"Content-Type": "multipart/form-data; boundary=" + boundary,
+                         "Content-Length": str(len(start)+size+len(end))}, content=body())
+            response.raise_for_status()
+            result = response.json()
+            if not result.get("success"):
+                raise SynologyError("Upload failed", error_code=result.get("error",{}).get("code"))
+
     def list_directory(self, path: str, *, offset: int = 0, limit: int = 500) -> tuple[list[SynologyEntry], int]:
         payload = self._request(self._paths["SYNO.FileStation.List"], {"api": "SYNO.FileStation.List", "version": str(self._versions["SYNO.FileStation.List"]), "method": "list", "folder_path": path, "offset": str(offset), "limit": str(limit), "additional": '["size"]'})
         data = payload.get("data", {})

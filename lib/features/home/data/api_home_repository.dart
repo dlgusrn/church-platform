@@ -68,6 +68,11 @@ class ApiHomeRepository implements IndependentHomeSections {
   );
 
   @override
+  Future<void> deleteWorshipSchedule(String churchId, String scheduleId) async {
+    await client.delete('/api/v1/churches/$churchId/worship-schedules/$scheduleId');
+  }
+
+  @override
   Future<List<LiveBroadcast>> getLiveBroadcasts(String churchId) =>
       _requestList('/api/v1/churches/$churchId/live-broadcasts', _live);
 
@@ -158,6 +163,7 @@ class ApiHomeRepository implements IndependentHomeSections {
       displayTitle: map['display_title'] as String,
       youtubeUrl: map['youtube_url'] as String,
       viewerApproved: map['viewer_approved'] as bool?,
+      streamRevision: map['stream_revision'] as String?,
       hasEntryPassword: map['has_entry_password'] == true,
       status: _status(map['status']),
       startedAt: map['started_at'] == null

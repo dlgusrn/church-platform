@@ -52,8 +52,16 @@ void main() {
     request.complete(_popup(church, 'scheduled', title: '예약 공지'));
     await tester.pumpAndSettle();
     expect(find.text('예약 공지'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 30));
+    repo.expect(church).complete(null);
+    repo.calls.clear();
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(find.text('예약 공지'), findsNothing);
     expect(repo.calls, [church]);
+    repo.calls.clear();
+    repo.expect(church).complete(_popup(church, 'scheduled', title: '예약 공지'));
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('닫기'));
     await tester.pumpAndSettle();
     repo.expect(church).complete(_popup(church, 'scheduled', title: '예약 공지'));

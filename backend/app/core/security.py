@@ -10,7 +10,7 @@ from pwdlib import PasswordHash
 from app.core.config import get_settings
 from app.core.exceptions import AuthenticationError
 
-TokenType = Literal["access", "refresh", "video_playback", "audio_playback"]
+TokenType = Literal["access", "refresh", "video_playback", "audio_playback", "nas_playback"]
 _password_hash = PasswordHash.recommended()
 
 
@@ -38,6 +38,7 @@ def _create_token(
     secret_key: str | None = None,
     algorithm: str | None = None,
     now: datetime | None = None,
+    nas_scope: list | None = None,
     audio_scope: tuple[int, int, bool] | None = None,
 ) -> str:
     settings = None if secret_key is not None and algorithm is not None else get_settings()
@@ -50,6 +51,8 @@ def _create_token(
         "exp": issued_at + expires_delta,
         "jti": str(uuid4()),
     }
+    if nas_scope is not None:
+        payload["nas_scope"] = nas_scope
     if audio_scope is not None:
         payload["audio_scope"] = list(audio_scope)
     return jwt.encode(

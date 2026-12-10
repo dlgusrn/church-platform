@@ -1,9 +1,17 @@
 import '../../../core/network/api_client.dart';
 import 'live_access_service.dart';
 
-class ApiLiveAccessService implements LiveAccessService {
+class ApiLiveAccessService implements LiveAccessService, LivePresenceReporter {
   const ApiLiveAccessService(this.client);
   final ApiClient client;
+
+  @override
+  Future<void> reportPresence(String churchId, LiveAccessGrant grant, String revision) async {
+    await client.post(
+      '/api/v1/churches/$churchId/live-broadcasts/${grant.liveId}/presence',
+      body: {'stream_revision': revision, 'proof': grant.proof},
+    );
+  }
 
   @override
   Future<bool> hasPassword(String churchId) async {
@@ -29,12 +37,13 @@ class ApiLiveAccessService implements LiveAccessService {
     required String password,
   }) async {
     final result = await client.post(
-      '/api/v1/churches/$churchId/live-broadcasts/$liveId/enter',
+      '/api/v1/churches/$churchId/live-broadcasts/$liveId/enter?with_presence=true',
       body: {'password': password},
     );
     return LiveAccessGrant(
       liveId: liveId,
       grantedAt: DateTime.now(),
+      proof: result['proof'] as String?,
       youtubeUrl: result['youtube_url'] as String,
     );
   }

@@ -25,7 +25,7 @@ class PlaceholderContent extends StatelessWidget {
               width: 74,
               height: 74,
               decoration: BoxDecoration(
-                color: const Color(0xFFE4EFEB),
+                color: const Color(0xFFEAF0FF),
                 borderRadius: BorderRadius.circular(24),
               ),
               child: Icon(icon, size: 36, color: AppTheme.primary),

@@ -30,7 +30,7 @@ class MembershipAdminScreen extends StatelessWidget {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('회원 및 가입 승인 관리'),
+          title: const Text('가입 승인 관리'),
           bottom: const TabBar(
             tabs: [
               Tab(text: '가입 승인'),
@@ -123,7 +123,7 @@ class _MembersState extends State<_Members> {
   Future<void> _remove(ChurchMembership member) async {
     if (_editing) return;
     final state = AppScope.of(context);
-    final name = member.applicantName ?? '회원';
+    final name = member.applicantDisplayName ?? member.applicantName ?? '회원';
     final church = member.church.name;
     final login = member.applicantLoginId;
     setState(() => _editing = true);
@@ -304,7 +304,7 @@ class _MembersState extends State<_Members> {
                 return Card(
                   child: ListTile(
                     title: Text(
-                      '${m.applicantName ?? "회원"}${self ? " (나)" : ""}',
+                      '${m.applicantDisplayName ?? m.applicantName ?? "회원"}${self ? " (나)" : ""}',
                     ),
                     subtitle: Text(
                       [
@@ -431,7 +431,7 @@ class _MembershipManagementSheetState
               ),
               const SizedBox(height: 20),
               Text(
-                '${widget.membership.applicantName ?? widget.membership.church.name} · ${widget.membership.isApproved ? '역할 및 권한' : '가입 관리'}',
+                '${widget.membership.applicantDisplayName ?? widget.membership.applicantName ?? widget.membership.church.name} · ${widget.membership.isApproved ? '역할 및 권한' : '가입 관리'}',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 22),

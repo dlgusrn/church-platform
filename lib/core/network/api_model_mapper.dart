@@ -48,6 +48,7 @@ abstract final class ApiModelMapper {
       approvedAt: map['approved_at'] == null
           ? null
           : DateTime.parse(map['approved_at'] as String),
+      applicantDisplayName: userMap?['display_name'] as String?,
       applicantName: userMap?['name'] as String?,
       applicantLoginId:
           userMap?['email'] as String? ?? userMap?['phone'] as String?,
@@ -64,6 +65,7 @@ abstract final class ApiModelMapper {
     return AppUser(
       id: '${map['id']}',
       name: map['name'] as String? ?? '',
+      displayName: map['display_name'] as String?,
       isPlatformAdmin: map['is_platform_admin'] == true,
       loginId: email ?? phone ?? '',
       email: email,

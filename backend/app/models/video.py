@@ -58,7 +58,7 @@ class Video(TimestampMixin, Base):
     description: Mapped[str | None] = mapped_column(Text)
     source_type: Mapped[VideoSourceType] = mapped_column(String(20), nullable=False)
     source_ref: Mapped[str] = mapped_column(String(500), nullable=False)
-    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     duration_seconds: Mapped[int | None] = mapped_column(Integer)
     thumbnail_ref: Mapped[str | None] = mapped_column(String(500))
     is_published: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())

@@ -101,7 +101,7 @@ class _RoleAdminScreenState extends State<RoleAdminScreen> {
             Text(
               manager == null
                   ? '역할을 선택하면 기본 권한을 확인할 수 있습니다.'
-                  : '기본 역할은 복사해서 사용하세요. 회원에게 역할을 지정하려면 회원 및 가입 승인 관리로 이동하세요.',
+                  : '기본 역할은 복사해서 사용하세요. 회원에게 역할을 지정하려면 가입 승인 관리로 이동하세요.',
             ),
             for (final system in [true, false]) ...[
               const SizedBox(height: 24),

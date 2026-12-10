@@ -12,6 +12,17 @@ mixin _WorshipActions {
     return homeRepository.getWorshipSchedules(churchId, includeInactive: true);
   }
 
+  Future<void> deleteWorshipSchedule(WorshipSchedule schedule) async {
+    final churchId = activeMembership?.church.id;
+    if (churchId == null ||
+        churchId != schedule.churchId ||
+        !has(AppPermission.scheduleManage)) {
+      throw StateError('예배 일정 삭제 권한이 없습니다.');
+    }
+    await homeRepository.deleteWorshipSchedule(churchId, schedule.id);
+    await reloadHome();
+  }
+
   Future<WorshipSchedule> saveWorshipSchedule(
     WorshipScheduleDraft draft, {
     String? scheduleId,

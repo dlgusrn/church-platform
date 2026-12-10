@@ -40,99 +40,59 @@ class _YouTubePreviewState extends State<YouTubePreview>
   );
 }
 
-class SynologyVideoPlayer extends StatefulWidget {
-  const SynologyVideoPlayer({super.key, required this.video});
-  final VideoItem video;
-
-  @override
-  State<SynologyVideoPlayer> createState() => _SynologyVideoPlayerState();
-}
-
-class _SynologyVideoPlayerState extends State<SynologyVideoPlayer>
-    with WidgetsBindingObserver {
-  VideoPlayerController? controller;
-  Object? error;
-  bool loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _load();
-  }
-
-  Future<void> _load() async {
-    final old = controller;
-    setState(() {
-      loading = true;
-      error = null;
-      controller = null;
-    });
-    VideoPlayerController? pending;
-    try {
-      await old?.dispose();
-      if (!mounted) return;
-      final state = AppScope.of(context);
-      final session = await state.videoRepository!.createPlaybackSession(
-        widget.video.churchId,
-        widget.video.id,
-      );
-      if (!mounted) return;
-      final next = VideoPlayerController.networkUrl(
-        session.url,
-        httpHeaders: session.playbackHeaders,
-      );
-      pending = next;
-      await next.initialize();
-      if (!mounted) {
-        await next.dispose();
-        return;
-      }
-      setState(() {
-        controller = next;
-        loading = false;
-      });
-    } catch (value) {
-      await pending?.dispose();
-      if (mounted) {
-        setState(() {
-          error = value;
-          loading = false;
-        });
-      }
-    }
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) controller?.pause();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    controller?.dispose();
-    super.dispose();
-  }
+class SynologyVideoPlayer extends StatelessWidget {
+  const SynologyVideoPlayer({super.key, required VideoItem this.video})
+    : label = null,
+      source = null,
+      church = null,
+      path = null;
+  const SynologyVideoPlayer.folder(
+    this.church,
+    this.path,
+    this.source, {
+    this.label,
+    super.key,
+  }) : video = null;
+  final VideoItem? video;
+  final String? church, path, label;
+  final PlaybackSource? source;
 
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Center(child: CircularProgressIndicator());
-    if (error != null || controller == null) {
-      return Center(
-        child: TextButton.icon(
-          onPressed: _load,
-          icon: const Icon(Icons.refresh_rounded),
-          label: const Text('재생을 다시 시도'),
-        ),
-      );
-    }
-    return _VideoPlaybackSurface(
-      controller: controller!,
-      onRetry: _load,
-      onFullscreen: () =>
-          Navigator.of(context)
-              .push(_FullscreenVideoRoute(controller: controller!)),
+    final repo = AppScope.of(context).videoRepository;
+    final direct = video?.nasPath ?? path;
+    final id = video?.churchId ?? church!;
+    return MediaPlayback(
+      kind: 'video',
+      church: id,
+      file: direct != null ? 'nas/$direct' : 'published/${video!.id}',
+      title: video?.listTitle ?? label ?? path!.split('/').last,
+      source:
+          source ??
+          () async {
+            if (direct != null && repo is ApiVideoRepository) {
+              return nasSource(repo.client, id, 'video', direct);
+            }
+            final session = await repo!.createPlaybackSession(
+              video!.churchId,
+              video!.id,
+            );
+            return (uri: session.url, headers: session.playbackHeaders);
+          },
+      builder: (controller, retry) => _VideoPlaybackSurface(
+        controller: controller,
+        onRetry: retry,
+        onFullscreen: () async {
+          if (Theme.of(context).platform == TargetPlatform.iOS &&
+              await MediaPlayback.presentFullscreen(controller))
+            return;
+          if (!context.mounted || !controller.value.isInitialized) return;
+          await Navigator.of(
+            context,
+            rootNavigator: true,
+          ).push(_FullscreenVideoRoute(controller: controller));
+        },
+      ),
     );
   }
 }
@@ -200,99 +160,53 @@ class _VideoPlaybackSurface extends StatelessWidget {
   Widget build(BuildContext context) =>
       ValueListenableBuilder<VideoPlayerValue>(
         valueListenable: controller,
-        builder: (context, value, _) => value.hasError
-            ? Center(child: TextButton(
+        builder: (context, value, _) {
+          if (value.hasError) {
+            return Center(
+              child: TextButton(
                 onPressed: fullscreen ? onFullscreen : onRetry,
                 child: Text(fullscreen ? '재생 오류 · 전체 화면 닫기' : '재생을 다시 시도'),
-              ))
-            : Stack(
-          alignment: Alignment.center,
-          children: [
-            const Positioned.fill(child: ColoredBox(color: Colors.black)),
-            Center(
-              child: AspectRatio(
-                aspectRatio: value.aspectRatio == 0
-                    ? 16 / 9
-                    : value.aspectRatio,
-                child: VideoPlayer(controller),
               ),
+            );
+          }
+          final ratio = value.aspectRatio;
+          final picture = AspectRatio(
+            aspectRatio: ratio.isFinite && ratio > 0 ? ratio : 16 / 9,
+            child: ColoredBox(
+              color: Colors.black,
+              child: VideoPlayer(controller),
             ),
-            Positioned.fill(
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: () =>
-                      value.isPlaying ? controller.pause() : controller.play(),
+          );
+          if (!fullscreen) {
+            return PlaybackControls(
+              controller: controller,
+              onFullscreen: onFullscreen,
+              inlineVideo: picture,
+            );
+          }
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Center(child: picture),
+              if (Theme.of(context).platform == TargetPlatform.android &&
+                  MediaPlayback.sessionFor(controller) != null)
+                SafeArea(
+                  child: AndroidView(
+                    viewType: 'church_app/video_controls',
+                    creationParams: {
+                      'session': MediaPlayback.sessionFor(controller),
+                    },
+                    creationParamsCodec: const StandardMessageCodec(),
+                  ),
+                )
+              else
+                PlaybackControls(
+                  controller: controller,
+                  fullscreen: true,
+                  onFullscreen: onFullscreen,
                 ),
-              ),
-            ),
-            Positioned(
-              left: fullscreen ? 20 : 8,
-              right: fullscreen ? 20 : 8,
-              bottom: fullscreen ? 20 : 2,
-              child: _VideoPlaybackControls(
-                controller: controller,
-                value: value,
-                fullscreen: fullscreen,
-                onFullscreen: onFullscreen,
-              ),
-            ),
-            if (!value.isPlaying)
-              const IgnorePointer(
-                child: Icon(
-                  Icons.play_circle_fill_rounded,
-                  color: Colors.white,
-                  size: 56,
-                ),
-              ),
-          ],
-        ),
+            ],
+          );
+        },
       );
 }
-
-class _VideoPlaybackControls extends StatelessWidget {
-  const _VideoPlaybackControls({
-    required this.controller,
-    required this.value,
-    required this.fullscreen,
-    required this.onFullscreen,
-  });
-  final VideoPlayerController controller;
-  final VideoPlayerValue value;
-  final bool fullscreen;
-  final VoidCallback onFullscreen;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      VideoProgressIndicator(controller, allowScrubbing: true),
-      Row(
-        children: [
-          IconButton(
-            color: Colors.white,
-            tooltip: value.isPlaying ? 'Pause' : 'Play',
-            onPressed: () =>
-                value.isPlaying ? controller.pause() : controller.play(),
-            icon: Icon(value.isPlaying ? Icons.pause : Icons.play_arrow),
-          ),
-          Expanded(
-            child: Text(
-              '${_videoTime(value.position)} / ${_videoTime(value.duration)}',
-              style: const TextStyle(color: Colors.white, fontSize: 12),
-            ),
-          ),
-          IconButton(
-            color: Colors.white,
-            tooltip: fullscreen ? 'Exit fullscreen' : 'Fullscreen',
-            onPressed: onFullscreen,
-            icon: Icon(fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
-          ),
-        ],
-      ),
-    ],
-  );
-}
-
-String _videoTime(Duration value) =>
-    '${value.inMinutes}:${(value.inSeconds % 60).toString().padLeft(2, '0')}';

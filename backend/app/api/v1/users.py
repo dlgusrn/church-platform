@@ -5,14 +5,15 @@ from app.schemas.auth import PasswordChange, ProfileUpdate
 from app.services.auth_service import AuthService
 from app.schemas.membership import MembershipResponse
 from app.schemas.user import UserResponse
+from app.services.display_names import profile
 from app.services.membership_service import MembershipService
 
 router = APIRouter()
 
 
 @router.get("/me", response_model=UserResponse)
-def get_me(current_user: CurrentUser) -> UserResponse:
-    return UserResponse.model_validate(current_user)
+def get_me(current_user: CurrentUser, session: DatabaseSession) -> UserResponse:
+    return profile(session, current_user)
 
 
 @router.get("/me/memberships", response_model=list[MembershipResponse])
@@ -26,7 +27,7 @@ def get_my_memberships(
 
 @router.put("/me")
 def update_profile(request: ProfileUpdate, current_user: CurrentUser, session: DatabaseSession) -> UserResponse:
-    return UserResponse.model_validate(AuthService(session).update_profile(current_user, request))
+    return profile(session, AuthService(session).update_profile(current_user, request))
 
 
 @router.put("/me/password", status_code=204)

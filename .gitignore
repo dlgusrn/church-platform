@@ -57,3 +57,9 @@ app.*.map.json
 android/app/google-services.json
 *.p8
 **/firebase-admin*.json
+
+.church-state/
+
+# Local build reports and uploaded notice attachments
+/android/build/
+/backend/popup-media/

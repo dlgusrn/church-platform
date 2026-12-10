@@ -6,6 +6,7 @@ import '../../../app/app_scope.dart';
 import '../../../core/permission/app_permission.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../live/presentation/live_password_settings.dart';
+import '../data/home_repository.dart';
 import '../domain/home_models.dart';
 
 class LiveBroadcastAdminScreen extends StatefulWidget {
@@ -43,10 +44,13 @@ class _LiveBroadcastAdminScreenState extends State<LiveBroadcastAdminScreen> {
       );
       unawaited(state.refreshLive());
       if (mounted) _reload();
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
+        final message = error is HomeDataException
+            ? error.message
+            : '방송 상태를 변경하지 못했습니다. 다시 시도해주세요.';
         messenger.showSnackBar(
-          const SnackBar(content: Text('방송 상태를 변경하지 못했습니다. 다시 시도해주세요.')),
+          SnackBar(content: Text(message)),
         );
         _reload();
       }
@@ -107,7 +111,7 @@ class _LiveBroadcastAdminScreenState extends State<LiveBroadcastAdminScreen> {
               children: [
                 ListTile(
                   leading: const Icon(Icons.lock_outline),
-                  title: const Text('교회 공통 방송 비밀번호'),
+                  title: const Text('기본 비밀번호'),
                   subtitle: const Text('승인 대기 회원에게만 적용됩니다.'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
@@ -266,6 +270,8 @@ class _LiveBroadcastEditorScreenState extends State<LiveBroadcastEditorScreen> {
         broadcastId: widget.broadcast?.id,
       );
       if (mounted) Navigator.of(context).pop(true);
+    } on HomeDataException catch (error) {
+      if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) setState(() => _error = '저장하지 못했습니다. 입력 내용을 확인해주세요.');
     } finally {
@@ -420,6 +426,7 @@ class _LiveBroadcastRow extends StatelessWidget {
             child: Row(
               children: [
                 OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(88, 48)),
                   onPressed: onTap,
                   icon: const Icon(Icons.edit_outlined),
                   label: const Text('수정'),

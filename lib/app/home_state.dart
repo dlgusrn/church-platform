@@ -4,6 +4,7 @@ class HomeSections {
   final errors = <String, String>{};
   final _requests = <String, int>{};
   List<VideoItem>? videos;
+  bool videosPending = false;
   int _sequence = 0;
 
   final _pending = <String>{};
@@ -14,6 +15,7 @@ class HomeSections {
     errors.clear();
     _requests.clear();
     videos = null;
+    videosPending = false;
   }
 
   Future<void> _read<T>(AppState app, String id, int generation, String section,
@@ -65,9 +67,17 @@ class HomeSections {
     final id = app.activeMembership?.church.id;
     final repository = app.videoRepository;
     if (id == null || repository == null || !app.hasAny(videoNavigationPermissions)) return;
-    await _read<List<VideoItem>>(app, id, app._homeLoadGeneration, 'videos',
-        () => repository.page(id, offset: 0, limit: 3),
-        (items) => videos = items.take(3).toList());
+    videosPending = false;
+    await _read<({List<VideoItem> items, bool pending})>(
+      app, id, app._homeLoadGeneration, 'videos',
+      () async => repository is ApiVideoRepository
+          ? repository.recent(id)
+          : (items: await repository.page(id, offset: 0, limit: 3), pending: false),
+      (result) {
+        videosPending = result.pending;
+        videos = result.items.take(3).toList();
+      },
+    );
   }
 
   Future<void> refreshLive(AppState app) async {

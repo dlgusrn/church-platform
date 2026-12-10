@@ -1,11 +1,18 @@
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models.enums import MembershipStatus
+from app.models.enums import MembershipStatus, PermissionEffect
+from app.models.permission import Permission
 from app.models.membership import ChurchMembership
 from app.models.permission_override import MembershipPermissionOverride
-from app.models.role import Role
+from app.models.role import Role, RolePermission
 from app.models.user import User
+
+
+ADMIN_MENU_CODES = {
+    "media.video.manage", "media.audio.manage", "live.monitor", "live.manage", "notice.create", "notice.update", "notice.delete",
+    "popup_notice.manage", "schedule.manage", "member.view", "role.view", "church.manage",
+}
 
 
 def membership_load_options() -> tuple[object, ...]:
@@ -56,7 +63,7 @@ class MembershipRepository:
         )
 
     def list_approved(
-        self, church_id: int, query: str, offset: int, limit: int
+        self, church_id: int, query: str, offset: int, limit: int, admins_only: bool = False
     ) -> list[ChurchMembership]:
         statement = (
             select(ChurchMembership)
@@ -73,6 +80,21 @@ class MembershipRepository:
             )
             .order_by(User.name, ChurchMembership.id)
         )
+        if admins_only:
+            # Apply individual overrides before pagination, including custom roles.
+            override = MembershipPermissionOverride
+            access = (
+                select(Permission.id)
+                .outerjoin(RolePermission, and_(RolePermission.permission_id == Permission.id,
+                                               RolePermission.role_id == ChurchMembership.role_id))
+                .outerjoin(override, and_(override.permission_id == Permission.id,
+                                         override.membership_id == ChurchMembership.id))
+                .where(Permission.code.in_(ADMIN_MENU_CODES),
+                       or_(override.effect == PermissionEffect.GRANT,
+                           and_(override.id.is_(None), RolePermission.role_id.is_not(None))))
+                .correlate(ChurchMembership)
+            )
+            statement = statement.where(access.exists())
         if term := query.strip():
             statement = statement.where(or_(
                 User.name.icontains(term, autoescape=True),

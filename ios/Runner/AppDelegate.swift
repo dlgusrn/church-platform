@@ -1,3 +1,6 @@
+import AVKit
+import AVFoundation
+import MediaPlayer
 import Flutter
 import Security
 import UIKit
@@ -68,6 +71,10 @@ import UserNotifications
     ) else {
       NSLog("SecureTokenStorage registrar is unavailable")
       return
+    }
+    let playback = ChurchPlayback(registrar)
+    playback.channel.setMethodCallHandler { call, result in
+      playback.handle(call, result)
     }
     let printer = ExpensePrinter()
     FlutterMethodChannel(name: "church_app/expense_print", binaryMessenger: registrar.messenger())
@@ -234,5 +241,165 @@ private final class ExpensePrinter: NSObject, WKNavigationDelegate {
     share.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: file) }
     presenter.present(share, animated: true)
     finish(true)
+  }
+}
+
+private final class ChurchPlayback: NSObject, AVPlayerViewControllerDelegate {
+  private var playingBeforeDismissal: Bool?
+
+  func playerViewController(_ playerViewController: AVPlayerViewController,
+    willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
+    guard screen === playerViewController else { return }
+    playingBeforeDismissal = current.map { $0.rate > 0 }
+    coordinator.animate(alongsideTransition: nil) { [weak self] transition in
+      guard let self, self.screen === playerViewController else { return }
+      if transition.isCancelled { self.playingBeforeDismissal = nil }
+      else { self.finishFullscreen() }
+    }
+  }
+
+  private func finishFullscreen() {
+    report(true)
+    detachScreen()
+  }
+
+  private weak var current: AVPlayer?
+  private var screen: AVPlayerViewController?
+  private var timer: Timer?
+  private var lastSpeed = 1.0
+  private var inlineMuted = false
+
+  private func report(_ finished: Bool) {
+    guard let player = current, let id = session else { return }
+    let seconds = player.currentTime().seconds
+    guard seconds.isFinite else { return }
+    if player.rate > 0 { lastSpeed = Double(player.rate) }
+    channel.invokeMethod("nativeState", arguments: [
+      "session": id, "ms": Int(seconds * 1000), "playing": playingBeforeDismissal ?? (player.rate > 0),
+      "speed": lastSpeed, "finished": finished
+    ])
+  }
+
+  private func detachScreen() {
+    timer?.invalidate()
+    timer = nil
+    playingBeforeDismissal = nil
+    // Inline controls have no mute toggle. Restore their original audio state.
+    if screen != nil { current?.isMuted = inlineMuted }
+    screen?.delegate = nil
+    screen?.player = nil
+    screen = nil
+  }
+
+  private func fullscreen(_ speed: Double) -> Bool {
+    if screen != nil { return true }
+    guard let player = current, let host = registrar.viewController,
+          host.view.window != nil, host.presentedViewController == nil else { return false }
+    let vc = AVPlayerViewController()
+    vc.modalPresentationStyle = .fullScreen
+    vc.allowsPictureInPicturePlayback = false
+    vc.updatesNowPlayingInfoCenter = false
+    vc.delegate = self
+    inlineMuted = player.isMuted
+    vc.player = player
+    lastSpeed = speed
+    screen = vc
+    host.present(vc, animated: true) { [weak self, weak vc] in
+      guard let self, let vc, self.screen === vc else { return }
+      // Modal dismissal does not always trigger AVKit's inline transition delegate.
+      self.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        guard let self, let screen = self.screen else { return }
+        if screen.presentingViewController == nil { self.finishFullscreen() }
+        else { self.report(false) }
+      }
+    }
+    return true
+  }
+
+  let channel: FlutterMethodChannel
+  private let registrar: FlutterPluginRegistrar
+  private var session: Int?
+  private var commands: [(MPRemoteCommand, Any)] = []
+  private var metadata: [String: Any] = [:]
+
+  init(_ registrar: FlutterPluginRegistrar) {
+    self.registrar = registrar
+    channel = FlutterMethodChannel(name: "church_app/playback", binaryMessenger: registrar.messenger())
+  }
+
+  private func bind(_ command: MPRemoteCommand, _ method: String, _ id: Int) {
+    let target = command.addTarget { [weak self] event in
+      var args = ["session": id]
+      if let seek = event as? MPChangePlaybackPositionCommandEvent {
+        args["ms"] = Int(seek.positionTime * 1000)
+      }
+      DispatchQueue.main.async { self?.channel.invokeMethod(method, arguments: args) }
+      return .success
+    }
+    commands.append((command, target))
+  }
+
+  private func close() {
+    screen?.dismiss(animated: false)
+    detachScreen()
+    current = nil
+    for (command, target) in commands { command.removeTarget(target) }
+    commands.removeAll()
+    metadata.removeAll()
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    session = nil
+  }
+
+  func handle(_ call: FlutterMethodCall, _ result: FlutterResult) {
+    guard let args = call.arguments as? [String: Any], let id = args["session"] as? Int else {
+      result(FlutterError(code: "arguments", message: nil, details: nil))
+      return
+    }
+    if call.method == "open" {
+      close()
+      session = id
+      // video_player_avfoundation's texture renderer attaches its AVPlayerLayer
+      // directly to the Flutter view. Only configure this NAS player.
+      let layers = registrar.viewController?.view.layer.sublayers ?? []
+      let players = layers.compactMap { ($0 as? AVPlayerLayer)?.player }
+      let url = args["url"] as? String
+      let player = players.first {
+        ($0.currentItem?.asset as? AVURLAsset)?.url.absoluteString == url
+      } ?? (players.count == 1 ? players.first : nil)
+      current = player
+      player?.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+      do {
+        let audio = AVAudioSession.sharedInstance()
+        try audio.setCategory(.playback, mode: .default)
+        try audio.setActive(true)
+      } catch {
+        result(FlutterError(code: "audio_session", message: nil, details: nil))
+        return
+      }
+      metadata[MPMediaItemPropertyTitle] = args["title"]
+      metadata[MPMediaItemPropertyPlaybackDuration] = Double(args["duration"] as? Int ?? 0) / 1000
+      let center = MPRemoteCommandCenter.shared()
+      bind(center.playCommand, "play", id)
+      bind(center.pauseCommand, "pause", id)
+      bind(center.togglePlayPauseCommand, "toggle", id)
+      bind(center.changePlaybackPositionCommand, "seek", id)
+      if player == nil {
+        result(FlutterError(code: "missing_player_layer", message: nil, details: nil))
+        return
+      }
+    } else if id == session {
+      if call.method == "fullscreen" {
+        result(fullscreen(args["speed"] as? Double ?? 1))
+        return
+      } else if call.method == "close" {
+        close()
+      } else if call.method == "update" {
+        metadata[MPNowPlayingInfoPropertyElapsedPlaybackTime] = Double(args["ms"] as? Int ?? 0) / 1000
+        metadata[MPNowPlayingInfoPropertyPlaybackRate] = (args["playing"] as? Bool == true)
+          ? (args["speed"] as? Double ?? 1) : 0
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = metadata
+      }
+    }
+    result(nil)
   }
 }

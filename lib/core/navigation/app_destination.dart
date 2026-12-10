@@ -38,8 +38,7 @@ abstract final class NavigationPolicy {
         ),
       );
     }
-    if (permissions.contains(AppPermission.mediaAudioView) ||
-        permissions.contains(AppPermission.mediaAudioManage)) {
+    if (permissions.contains(AppPermission.mediaAudioView)) {
       result.add(
         const AppDestination(
           key: AppDestinationKey.audio,

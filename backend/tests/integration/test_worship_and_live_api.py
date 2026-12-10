@@ -172,7 +172,7 @@ def test_live_create_update_titles_and_validation(
         },
     )
     assert created.status_code == 201, created.text
-    assert created.json()["display_title"] == "2026년 09월 02일(수) 낮예배 생방송"
+    assert created.json()["display_title"] == "2026년 09월 02일(수) 낮예배"
 
     updated = client.patch(
         f"{url}/{created.json()['id']}",
@@ -307,7 +307,6 @@ def test_notice_crud_sorting_permissions_isolation_and_server_author(
     member_headers = scenario.headers(scenario.member)
 
     for method, path, payload in (
-        ("get", url, None),
         ("post", url, {"title": "공지", "content": "내용"}),
         ("patch", f"{url}/999999", {"title": "수정"}),
         ("delete", f"{url}/999999", None),
@@ -352,6 +351,8 @@ def test_notice_crud_sorting_permissions_isolation_and_server_author(
             ChurchMembership.church_id == scenario.church.id,
         )
     )
+    assert client.get(url, headers=member_headers).status_code == 200
+    assert client.get(f"{url}/{created_json['id']}", headers=member_headers).status_code == 200
     stored = mysql_session.get(Notice, created_json["id"])
     assert author_membership is not None
     assert stored is not None
@@ -467,6 +468,11 @@ def test_live_entry_password_lifecycle(
     assert enter("012345").json() == {"youtube_url": video}
     assert client.patch(url, headers=admin, json={"title_override": "변경"}).status_code == 200
     assert enter("012345").status_code == 200
+    assert client.get(f"{base}/current", headers=member).json()["stream_revision"] == current["stream_revision"]
+    assert client.patch(url, headers=admin, json={"youtube_url": "https://youtu.be/replacement"}).status_code == 200
+    changed = client.get(f"{base}/current", headers=member).json()
+    assert changed["youtube_url"] == ""
+    assert changed["stream_revision"] != current["stream_revision"]
     assert client.patch(settings, headers=admin, json={"password": "654321"}).status_code == 200
     assert enter("012345").status_code == 403
     assert enter("654321").status_code == 200
@@ -625,3 +631,144 @@ def test_nas_audio_access_and_stream(client, live_scenario, mysql_session, monke
     assert response.headers["content-type"] == "audio/mpeg"
     assert client.patch(target, headers=admin, json=dict(edit,published=False)).status_code == 200
     assert client.get(stream, headers=headers).status_code == 404
+
+
+def test_only_one_live_per_church(client: TestClient, live_scenario: LiveScenario):
+    url = f"/api/v1/churches/{live_scenario.church.id}/live-broadcasts"
+    headers = live_scenario.headers(live_scenario.admin)
+    data = dict(worship_type="day", broadcast_date=date.today().isoformat(),
+                youtube_url="https://youtu.be/first", status="live")
+    first = client.post(url, headers=headers, json=data).json()["id"]
+    data["youtube_url"] = "https://youtu.be/second"
+    assert client.post(url, headers=headers, json=data).status_code == 409
+    second = client.post(url, headers=headers, json=dict(data, status="scheduled")).json()["id"]
+
+    def change(key, status):
+        return client.patch(f"{url}/{key}", headers=headers, json={"status": status}).status_code
+
+    assert change(second, "live") == 409
+    assert change(first, "live") == 200
+    assert change(first, "ended") == 200
+    assert change(second, "live") == 200
+    assert change(second, "ended") == 200
+    assert client.get(f"{url}/current", headers=headers).json() is None
+
+
+def test_concurrent_live_starts(migrated_test_database: str):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from sqlalchemy import create_engine, delete
+
+    from app.core.exceptions import ConflictError
+    from app.models.live_broadcast import LiveBroadcast
+    from app.schemas.live_broadcast import LiveBroadcastCreateRequest
+    from app.services.live_broadcast_service import LiveBroadcastService
+
+    engine = create_engine(migrated_test_database)
+    ready = Barrier(2, timeout=10)
+    with Session(engine) as setup:
+        church = Church(name="동시 방송 테스트", code=f"live-{uuid4().hex}")
+        setup.add(church)
+        setup.commit()
+        church_id = church.id
+
+    def start(number: int) -> str:
+        with Session(engine) as session:
+            # Both sessions see an empty snapshot before either can start.
+            assert session.scalar(select(LiveBroadcast.id).where(
+                LiveBroadcast.church_id == church_id
+            )) is None
+            ready.wait()
+            try:
+                LiveBroadcastService(session).create(church_id, LiveBroadcastCreateRequest(
+                    worship_type="day", broadcast_date=date.today(), status="live",
+                    youtube_url=f"https://youtu.be/example{number}",
+                ))
+                return "started"
+            except ConflictError:
+                return "conflict"
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert sorted(pool.map(start, range(2))) == ["conflict", "started"]
+    finally:
+        with engine.begin() as connection:
+            connection.execute(delete(LiveBroadcast).where(LiveBroadcast.church_id == church_id))
+            connection.execute(delete(Church).where(Church.id == church_id))
+        engine.dispose()
+
+
+def test_dashboard_presence_and_history(client, live_scenario, mysql_session):
+    from app.models import LivePresence
+
+    s = live_scenario
+    a, m = s.headers(s.admin), s.headers(s.member)
+    base = f"/api/v1/churches/{s.church.id}"
+    other = f"/api/v1/churches/{s.other_church.id}"
+    dashboard = base + "/dashboard"
+    history = base + "/admin-events"
+    assert client.get(dashboard, headers=m).status_code == 403
+    assert client.get(other + "/dashboard", headers=a).status_code == 403
+    assert client.get(history, headers=m).status_code == 403
+    assert client.get(other + "/admin-events", headers=a).status_code == 403
+    live = client.post(base + "/live-broadcasts", headers=a, json=dict(
+        broadcast_date="2026-12-07", worship_type="day", youtube_url="https://youtu.be/test"
+    )).json()
+    assert live["status"] == "scheduled"
+    path = base + "/live-broadcasts/" + str(live["id"])
+    assert client.patch(path, headers=a, json={"status":"live"}).is_success
+    revision = client.get(dashboard, headers=a).json()["live"]["stream_revision"]
+    pulse = {"stream_revision": revision}
+    assert client.get(dashboard, headers=a).json()["viewers"] == []
+    for _ in range(2):
+        assert client.post(path + "/presence", headers=m, json=pulse).is_success
+    viewers = client.get(dashboard, headers=a).json()["viewers"]
+    assert len(viewers) == 1 and viewers[0]["status"] == "approved"
+    presence = mysql_session.get(LivePresence, (live["id"], s.member.id))
+    presence.seen_at = datetime.now(UTC) - timedelta(seconds=8)
+    mysql_session.commit()
+    assert not client.get(dashboard, headers=a).json()["viewers"]
+    membership = mysql_session.scalar(select(ChurchMembership).where(
+        ChurchMembership.user_id == s.member.id, ChurchMembership.church_id == s.church.id))
+    membership.status = MembershipStatus.PENDING
+    mysql_session.commit()
+    assert client.post(path + "/presence", headers=m, json=pulse).status_code == 403
+    assert client.patch(base+"/live-broadcasts/password",headers=a,json={"password":"134679"}).is_success
+    proof = client.post(path+"/enter?with_presence=true",headers=m,json={"password":"134679"}).json()["proof"]
+    assert client.post(path+"/presence",headers=m,json={**pulse,"proof":proof}).is_success
+    assert client.get(dashboard,headers=a).json()["viewers"][0]["status"] == "pending"
+    assert client.patch(path,headers=a,json={"status":"ended"}).is_success
+    assert client.post(path+"/presence",headers=m,json={**pulse,"proof":proof}).status_code == 404
+    assert not client.get(dashboard,headers=a).json()["viewers"]
+    assert mysql_session.scalar(select(LivePresence).where(LivePresence.broadcast_id == live["id"])) is None
+    restarted = client.patch(path, headers=a, json={"status":"live"}).json()
+    fresh = {"stream_revision": restarted["stream_revision"]}
+    assert fresh != pulse
+    assert client.post(path+"/presence", headers=m, json={**fresh, "proof":proof}).status_code == 403
+    assert client.post(path+"/presence", headers=a, json=pulse).status_code == 404
+    assert not client.get(dashboard, headers=a).json()["viewers"]
+    assert client.post(path+"/presence", headers=a, json=fresh).is_success
+    events = client.get(history,headers=a)
+    assert events.is_success, events.text
+    assert "134679" not in events.text
+    assert {"예정","방송 시작","방송 종료","방송 비밀번호 변경"} <= {e["action"] for e in events.json()}
+
+
+def test_names_follow_global_registration_order(client, live_scenario, mysql_session):
+    from app.services.display_names import display_names
+
+    s = live_scenario
+    name = uuid4().hex
+    s.member.name = name
+    others = [User(name=name, password_hash="hash") for _ in range(27)]
+    mysql_session.add_all(others)
+    mysql_session.commit()
+    ids = [s.member.id] + [u.id for u in others]
+    names = display_names(mysql_session, [ids[0], ids[25], ids[26], ids[27]])
+    assert [names[ids[i]] for i in (0,25,26,27)] == [name+x for x in ("A","Z","AA","AB")]
+    me = client.get("/api/v1/users/me",headers=s.headers(s.member)).json()
+    assert me["name"] == name and me["display_name"] == name+"A"
+    rows = client.get(f"/api/v1/churches/{s.church.id}/memberships/approved",
+                      params={"q":name,"limit":1}, headers=s.headers(s.admin)).json()
+    assert rows[0]["user"]["display_name"] == name+"A"

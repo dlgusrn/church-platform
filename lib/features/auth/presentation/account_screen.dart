@@ -123,7 +123,29 @@ class _AccountScreenState extends State<AccountScreen> {
     return PopScope(
       canPop: !busy,
       child: Scaffold(
-        appBar: AppBar(title: Text(password ? '비밀번호 변경' : '내 정보 수정')),
+        appBar: AppBar(
+          title: Text(password ? '비밀번호 변경' : '내 정보 수정'),
+          actions: [
+            if (!password)
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => AccountScreen(
+                            user: widget.user,
+                            repository: widget.repository,
+                            password: true,
+                            onProfile: widget.onProfile,
+                            onPasswordChanged: widget.onPasswordChanged,
+                          ),
+                        ),
+                      ),
+                child: const Text('비밀번호 변경'),
+              ),
+          ],
+        ),
         body: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),

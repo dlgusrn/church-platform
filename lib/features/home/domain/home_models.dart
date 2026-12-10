@@ -92,6 +92,7 @@ class LiveBroadcast {
     this.titleOverride,
     this.hasEntryPassword = false,
     this.viewerApproved,
+    this.streamRevision,
     this.startedAt,
     this.endedAt,
   });
@@ -107,6 +108,7 @@ class LiveBroadcast {
   final LiveBroadcastStatus status;
   final bool hasEntryPassword;
   final bool? viewerApproved;
+  final String? streamRevision;
   final DateTime? startedAt;
   final DateTime? endedAt;
 

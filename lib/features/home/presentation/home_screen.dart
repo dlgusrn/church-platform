@@ -1,3 +1,4 @@
+import '../../notices/presentation/notice_read.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../video/presentation/video_screen.dart';
@@ -14,12 +15,21 @@ import '../../notices/presentation/notices_screen.dart';
 import '../domain/home_models.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.onOpenVideo});
+  final ValueChanged<Widget?>? onOpenVideo;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  void openVideo([Widget? detail]) {
+    final open = widget.onOpenVideo;
+    if (open != null) return open(detail);
+    Navigator.push(context, MaterialPageRoute(
+      builder: (_) => detail ?? const VideoScreen(),
+    ));
+  }
+
   Timer? timer;
   Timer? popupTimer;
   bool foreground = true;
@@ -28,14 +38,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    popupTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+    popupTimer = Timer.periodic(const Duration(seconds: 30), (poll) {
       if (foreground && mounted && ModalRoute.of(context)?.isCurrent == true) {
-        AppScope.of(context).refreshPopup();
+        final state = AppScope.of(context);
+        if (poll.tick % 10 == 0 && !state.home.loading('videos')) {
+          state.refreshVideos();
+        }
+        state
+          ..refreshPopup()
+          ..refreshRecentNotices();
       }
     });
     timer = Timer.periodic(livePollInterval, (_) {
       if (foreground && mounted && ModalRoute.of(context)?.isCurrent == true) {
-        AppScope.of(context).refreshLive();
+        final state = AppScope.of(context);
+        state.refreshLive();
+        if (state.home.videosPending && !state.home.loading('videos')) {
+          state.refreshVideos();
+        }
       }
     });
   }
@@ -125,21 +145,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       HomeSectionHeader(
                         title: '최근 영상',
                         action: TextButton(
-                          onPressed: () => Navigator.push(context,
-                              MaterialPageRoute(builder: (_) => const VideoScreen())),
+                          onPressed: () => openVideo(),
                           child: const Text('전체보기'),
                         ),
                       ),
                       if (state.home.errors.containsKey('videos'))
                         _HomeError(section: '최근 영상', onRetry: state.reloadHome)
-                      else if (state.home.loading('videos'))
+                      else if ((state.home.loading('videos') || state.home.videosPending) &&
+                          state.home.videos?.isNotEmpty != true)
                         const _HomeLoading()
                       else if (state.home.videos?.isNotEmpty != true)
-                        const _SectionEmptyState(message: '등록된 최근 영상이 없습니다.')
+                        const _SectionEmptyState(message: '최근 영상이 없습니다.')
                       else
                         for (final video in state.home.videos!)
-                          VideoCard(video: video, onTap: () => Navigator.push(context,
-                              MaterialPageRoute(builder: (_) => VideoDetail(video: video)))),
+                          VideoCard(video: video, onTap: () => openVideo(VideoDetail(video: video))),
                     ],
                   ],
                 ),
@@ -519,7 +538,7 @@ class _NoticeItem extends StatelessWidget {
             color: AppColors.primary,
           )
         : null,
-    title: Text(notice.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+    title: NoticeTitle(notice),
     subtitle: Text(
       notice.isPinned ? '고정 · ${notice.listDate}' : notice.listDate,
     ),

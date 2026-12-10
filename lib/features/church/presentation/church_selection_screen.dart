@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
-import '../data/church_repository.dart';
-import 'church_profile_screen.dart';
 import 'church_ui_components.dart';
 
 class ChurchSelectionScreen extends StatefulWidget {
@@ -26,10 +24,6 @@ class _ChurchSelectionScreenState extends State<ChurchSelectionScreen> {
     final state = AppScope.of(context);
     final user = state.currentUser;
     if (user == null) return const SizedBox.shrink();
-    final repo = state.churchRepository;
-    final directory = user.isPlatformAdmin && repo is ManagedChurchRepository
-        ? repo
-        : null;
     final all = user.approvedMemberships;
     final active = state.activeMembership;
     final query = search.text.trim().toLowerCase();
@@ -58,7 +52,7 @@ class _ChurchSelectionScreenState extends State<ChurchSelectionScreen> {
                 onPressed: state.cancelChurchSelection,
                 icon: const Icon(Icons.arrow_back_rounded),
               ),
-        title: Text(directory == null ? '소속 교회 선택' : '전체 교회 관리 및 변경'),
+        title: const Text('소속 교회 선택'),
         actions: [
           IconButton(
             tooltip: '목록 새로고침',
@@ -74,29 +68,9 @@ class _ChurchSelectionScreenState extends State<ChurchSelectionScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(20),
             children: [
-              Text(
-                directory == null
-                    ? '${user.name}님, 이용할 교회를 선택해주세요.'
-                    : '교회를 누르면 전환됩니다. 정보 버튼으로 교회를 변경하지 않고 수정할 수 있습니다.',
-              ),
+              Text('${user.displayName ?? user.name}님, 이용할 교회를 선택해주세요.'),
               const SizedBox(height: 16),
-              if (directory != null && all.isNotEmpty) ...[
-                FilledButton.icon(
-                  icon: const Icon(Icons.add),
-                  label: const Text('새 교회 등록'),
-                  onPressed: () async {
-                    final saved = await editChurchProfile(
-                      context,
-                      directory,
-                      (active ?? all.first).church.id,
-                      state.refreshChurchSelection,
-                    );
-                    if (mounted && saved) setState(search.clear);
-                  },
-                ),
-                const SizedBox(height: 16),
-              ],
-              if (directory != null || all.length > 2 || query.isNotEmpty)
+              if (user.isPlatformAdmin || all.length > 2 || query.isNotEmpty)
                 TextField(
                   controller: search,
                   onChanged: (_) => setState(() {}),
@@ -130,20 +104,6 @@ class _ChurchSelectionScreenState extends State<ChurchSelectionScreen> {
                         : m.roleName,
                     selected: active?.id == m.id,
                     onTap: () => state.activateChurch(m),
-                    trailing: directory == null
-                        ? null
-                        : TextButton(
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => ChurchProfileScreen(
-                                  churchId: m.church.id,
-                                  repository: directory,
-                                  onSaved: state.refreshChurchSelection,
-                                ),
-                              ),
-                            ),
-                            child: const Text('정보'),
-                          ),
                   ),
                 ),
               if (state.membershipError != null) Text(state.membershipError!),

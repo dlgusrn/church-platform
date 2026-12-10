@@ -21,9 +21,22 @@ class MainActivity : FlutterActivity() {
     private val keyAlias = "church_app_tokens"
     private val preferencesName = "encrypted_tokens"
 
+    private var playback: PlaybackBridge? = null
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        playback?.close()
+        playback = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         PushBridge.attach(this, flutterEngine)
+        val bridge = PlaybackBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        playback = bridge
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "church_app/video_controls", VideoControlsFactory(bridge) { onBackPressed() }
+        )
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "church_app/expense_print")
             .setMethodCallHandler { call, result ->
                 val html = call.arguments as? String

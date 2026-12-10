@@ -58,8 +58,8 @@ class _PopupNoticeHostState extends State<PopupNoticeHost> {
       barrierDismissible: false,
       builder: (_) => _PopupDialog(popup: popup),
     ).then((action) async {
-      if (action == _PopupAction.expired) {
-        state.expirePopup(popup);
+      if (action == _PopupAction.expired || action == _PopupAction.withdrawn) {
+        state.expirePopup(popup, refresh: action == _PopupAction.expired);
       } else if (action == _PopupAction.today) {
         await state.dismissPopupForToday(popup);
       } else {
@@ -75,7 +75,7 @@ class _PopupNoticeHostState extends State<PopupNoticeHost> {
   }
 }
 
-enum _PopupAction { close, today, expired }
+enum _PopupAction { close, today, expired, withdrawn }
 
 class _PopupDialog extends StatefulWidget {
   const _PopupDialog({required this.popup});
@@ -88,21 +88,53 @@ class _PopupDialog extends StatefulWidget {
 class _PopupDialogState extends State<_PopupDialog> {
   bool _suppressToday = false;
   late final Timer _expiry;
+  late final Timer _poll;
+  bool _checking = false;
 
   @override
   void initState() {
     super.initState();
-    _expiry = Timer(widget.popup.endsAt.difference(DateTime.now()), () {
-      if (!mounted) return;
-      final route = ModalRoute.of(context);
-      if (route != null && route.isActive) {
-        Navigator.of(context).removeRoute(route, _PopupAction.expired);
+    _expiry = Timer(widget.popup.endsAt.difference(DateTime.now()), _expire);
+    _poll = Timer.periodic(const Duration(seconds: 10), (_) => _check());
+  }
+
+  Future<void> _check() async {
+    if (_checking || WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused ||
+        ModalRoute.isCurrentOf(context) == false) return;
+    final state = AppScope.of(context);
+    final popup = widget.popup;
+    if (state.activeMembership?.church.id != popup.churchId) {
+      _expire();
+      return;
+    }
+    final repository = state.popupNoticeRepository;
+    if (repository == null) return;
+    _checking = true;
+    try {
+      final current = await repository.current(popup.churchId);
+      if (current == null || !current.isActive || current.id != popup.id ||
+          current.churchId != popup.churchId || current.updatedAt != popup.updatedAt ||
+          current.endsAt != popup.endsAt) {
+        _expire(current == null ? _PopupAction.withdrawn : _PopupAction.expired);
       }
-    });
+    } catch (_) {
+      // A network failure does not mean the notice was withdrawn.
+    } finally {
+      _checking = false;
+    }
+  }
+
+  void _expire([_PopupAction action = _PopupAction.expired]) {
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    if (route != null && route.isActive) {
+      Navigator.of(context).removeRoute(route, action);
+    }
   }
 
   @override
   void dispose() {
+    _poll.cancel();
     _expiry.cancel();
     super.dispose();
   }

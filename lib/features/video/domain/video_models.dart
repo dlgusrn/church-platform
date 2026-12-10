@@ -11,14 +11,15 @@ class VideoItem {
     required this.recordedAt,
     this.durationSeconds,
     this.thumbnailRef,
+    this.nasPath,
     required this.isPublished,
     this.categoryId,
     this.collectionId,
   });
   final String id, churchId, title, sourceRef;
-  final String? description, thumbnailRef, categoryId, collectionId;
+  final String? description, thumbnailRef, categoryId, collectionId, nasPath;
   final VideoSourceType sourceType;
-  final DateTime recordedAt;
+  final DateTime? recordedAt;
   final int? durationSeconds;
   final bool isPublished;
 }

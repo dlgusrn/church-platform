@@ -1,4 +1,4 @@
-import 'nas_picker.dart';
+import '../../../shared/widgets/nas_folders.dart';
 
 import 'package:flutter/material.dart';
 
@@ -15,18 +15,22 @@ class AudioScreen extends StatelessWidget {
     final church = state.activeMembership?.church.id;
     final repo = state.audioRepository;
     final permissions = state.effectivePermissions;
-    final manage = permissions.contains(AppPermission.mediaAudioManage);
-    if (church == null ||
-        (!manage && !permissions.contains(AppPermission.mediaAudioView)))
+
+    if (church == null || !permissions.contains(AppPermission.mediaAudioView))
       return const SizedBox.shrink();
     if (repo == null)
       return const Center(child: Text('실제 서버 연결 모드에서 이용할 수 있습니다.'));
-    return AudioLibrary(
-      key: ValueKey((church, manage, state.currentUser?.id)),
-      repo: repo,
+    return NasFolders(
+      key: ValueKey((church, state.currentUser?.id)),
+      client: repo.client,
       church: church,
-      manage: manage,
-      canBrowse: state.currentUser?.isPlatformAdmin == true,
+      kind: 'audio',
+      player: (path, title, source) => AudioPlayer(
+        church: church,
+        file: 'nas/$path',
+        title: title,
+        source: source,
+      ),
     );
   }
 }
@@ -37,24 +41,22 @@ class AudioLibrary extends StatefulWidget {
     required this.repo,
     required this.church,
     required this.manage,
-    this.canBrowse = false,
   });
   final AudioRepository repo;
   final String church;
-  final bool manage, canBrowse;
+  final bool manage;
   @override
   State<AudioLibrary> createState() => _LibraryState();
 }
 
 class _LibraryState extends State<AudioLibrary> {
   late Future<List<AudioItem>> items = load();
-  AudioItem? playing;
+
   Future<List<AudioItem>> load() =>
       widget.repo.list(widget.church, widget.manage);
   Future<void> refresh() async {
     if (!mounted) return;
     setState(() {
-      playing = null;
       items = load();
     });
     try {
@@ -64,7 +66,7 @@ class _LibraryState extends State<AudioLibrary> {
     }
   }
 
-  Future<void> edit([AudioItem? item]) async {
+  Future<void> edit(AudioItem item) async {
     final changed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
@@ -77,58 +79,7 @@ class _LibraryState extends State<AudioLibrary> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('음성'),
-      actions: [
-        if (widget.manage && widget.canBrowse)
-          TextButton.icon(
-            icon: const Icon(Icons.folder_open),
-            label: const Text('NAS 등록'),
-            onPressed: () async {
-              final changed = await Navigator.push<bool>(
-                context,
-                MaterialPageRoute(
-                  builder: (_) =>
-                      NasPicker(repo: widget.repo, church: widget.church),
-                ),
-              );
-              if (changed == true) await refresh();
-            },
-          ),
-        if (widget.manage)
-          TextButton.icon(
-            onPressed: () => edit(),
-            icon: const Icon(Icons.add),
-            label: const Text('등록'),
-          ),
-      ],
-    ),
-    bottomNavigationBar: playing == null
-        ? null
-        : Material(
-            elevation: 4,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    playing!.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  AudioPlayer(
-                    key: ValueKey(playing!.id),
-                    source: () => widget.repo.source(
-                      widget.church,
-                      playing!,
-                      widget.manage,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+    appBar: widget.manage ? AppBar(title: const Text('음성 관리')) : null,
     body: FutureBuilder<List<AudioItem>>(
       future: items,
       builder: (context, snapshot) {
@@ -154,35 +105,56 @@ class _LibraryState extends State<AudioLibrary> {
                   child: Center(child: Text('등록된 음성이 없습니다.')),
                 ),
               for (final item in rows)
-                Column(
+                Padding(
                   key: ValueKey(item.id),
-                  children: [
-                    ListTile(
-                      leading: Icon(
-                        playing?.id == item.id
-                            ? Icons.stop_circle_outlined
-                            : Icons.play_circle_outline,
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: SermonCard(
+                    title: item.title,
+                    preview: const ColoredBox(
+                      color: Color(0xff172640),
+                      child: Center(
+                        child: Icon(
+                          Icons.graphic_eq_rounded,
+                          size: 36,
+                          color: Colors.white,
+                        ),
                       ),
-                      title: Text(item.title),
-                      subtitle: Text(
-                        [
-                          if (item.speaker.isNotEmpty) item.speaker,
-                          if (widget.manage) item.published ? '공개' : '비공개',
-                        ].join(' · '),
-                      ),
-                      onTap: () => setState(
-                        () => playing = playing?.id == item.id ? null : item,
-                      ),
-                      trailing: widget.manage
-                          ? IconButton(
-                              tooltip: '수정',
-                              icon: const Icon(Icons.edit_outlined),
-                              onPressed: () => edit(item),
-                            )
-                          : null,
                     ),
-                    const Divider(),
-                  ],
+                    details: [
+                      item.speaker,
+                      if (widget.manage) item.published ? '공개' : '비공개',
+                    ],
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => Scaffold(
+                          appBar: AppBar(title: Text(item.title)),
+                          body: SafeArea(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: AudioPlayer(
+                                church: widget.church,
+                                file: 'published/${item.id}',
+                                title: item.title,
+                                source: () => widget.repo.source(
+                                  widget.church,
+                                  item,
+                                  widget.manage,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    trailing: widget.manage
+                        ? IconButton(
+                            tooltip: '수정',
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: () => edit(item),
+                          )
+                        : null,
+                  ),
                 ),
             ],
           ),
@@ -193,20 +165,20 @@ class _LibraryState extends State<AudioLibrary> {
 }
 
 class _Editor extends StatefulWidget {
-  const _Editor({required this.repo, required this.church, this.item});
+  const _Editor({required this.repo, required this.church, required this.item});
   final AudioRepository repo;
   final String church;
-  final AudioItem? item;
+  final AudioItem item;
   @override
   State<_Editor> createState() => _EditorState();
 }
 
 class _EditorState extends State<_Editor> {
   final form = GlobalKey<FormState>();
-  late String title = widget.item?.title ?? '',
-      speaker = widget.item?.speaker ?? '',
-      url = widget.item?.url ?? '';
-  late bool published = widget.item?.published ?? false;
+  late String title = widget.item.title,
+      speaker = widget.item.speaker,
+      url = widget.item.url;
+  late bool published = widget.item.published;
   bool busy = false;
   Future<void> submit(bool remove) async {
     if (busy) return;
@@ -236,11 +208,11 @@ class _EditorState extends State<_Editor> {
     setState(() => busy = true);
     try {
       if (remove) {
-        await widget.repo.remove(widget.church, widget.item!.id);
+        await widget.repo.remove(widget.church, widget.item.id);
       } else {
         await widget.repo.save(
           widget.church,
-          AudioItem(widget.item?.id ?? 0, title, speaker, url, published),
+          AudioItem(widget.item.id, title, speaker, url, published),
         );
       }
       if (mounted) Navigator.pop(context, true);
@@ -257,7 +229,7 @@ class _EditorState extends State<_Editor> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: Scaffold(
-      appBar: AppBar(title: Text(widget.item == null ? '음성 등록' : '음성 수정')),
+      appBar: AppBar(title: const Text('음성 수정')),
       body: SafeArea(
         child: Form(
           key: form,
@@ -277,7 +249,7 @@ class _EditorState extends State<_Editor> {
                 decoration: const InputDecoration(labelText: '설교자 또는 진행자 (선택)'),
                 onSaved: (v) => speaker = v!.trim(),
               ),
-              if (widget.item?.url == '')
+              if (widget.item.url == '')
                 const ListTile(
                   leading: Icon(Icons.folder_outlined),
                   title: Text('NAS 음성 파일'),
@@ -309,11 +281,11 @@ class _EditorState extends State<_Editor> {
                 onPressed: busy ? null : () => submit(false),
                 child: Text(busy ? '처리 중…' : '저장'),
               ),
-              if (widget.item != null)
-                TextButton(
-                  onPressed: busy ? null : () => submit(true),
-                  child: const Text('삭제'),
-                ),
+
+              TextButton(
+                onPressed: busy ? null : () => submit(true),
+                child: const Text('삭제'),
+              ),
             ],
           ),
         ),

@@ -1,3 +1,4 @@
+import '../features/video/data/api_video_repository.dart';
 import '../features/work/expenses/expense_repository.dart';
 import '../features/audio/audio_repository.dart';
 import 'package:flutter/foundation.dart';
@@ -135,10 +136,10 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
 
   bool claimPendingPopup(PopupNotice popup) =>
       _popupClaims.add(_popupKey(popup.churchId, popup.id));
-  void expirePopup(PopupNotice popup) {
+  void expirePopup(PopupNotice popup, {bool refresh = true}) {
     _popupClaims.remove(_popupKey(popup.churchId, popup.id));
     consumePopup(popup);
-    refreshPopup();
+    if (refresh) refreshPopup();
   }
 
   void consumePopup(PopupNotice popup) {
@@ -621,6 +622,11 @@ class AppState extends ChangeNotifier with _WorshipActions, _NoticeActions {
     _popupGeneration++;
     popupFetchInProgress = false;
     pendingPopupNotice = null;
+  }
+
+  void refreshRecentNotices() {
+    final id = activeMembership?.church.id;
+    if (id != null && !home.loading('notices')) _reloadHomeNotices(id);
   }
 
   void refreshPopup() {

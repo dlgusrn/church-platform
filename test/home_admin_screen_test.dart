@@ -1,3 +1,4 @@
+import 'package:church_app/core/theme/app_theme.dart';
 import 'package:church_app/app/app_scope.dart';
 import 'package:church_app/app/app_state.dart';
 import 'package:church_app/core/auth/mock_auth_repository.dart';
@@ -33,7 +34,7 @@ void main() {
     await tester.pump();
     expect(repository.scheduleFetches, 1);
 
-    await tester.tap(find.byTooltip('예배시간 등록'));
+    await tester.tap(find.byTooltip('예배 일정 등록'));
     await tester.pumpAndSettle();
     final fields = find.byType(TextField);
     await tester.enterText(fields.at(0), '테스트 예배');
@@ -78,7 +79,7 @@ void main() {
     expect(repository.liveFetches, 2);
   });
 
-  testWidgets('예배시간 관리는 active와 inactive 항목을 Backend 순서대로 표시한다', (
+  testWidgets('예배 일정 관리는 active와 inactive 항목을 Backend 순서대로 표시한다', (
     tester,
   ) async {
     final repository = RecordingHomeRepository()
@@ -100,7 +101,21 @@ void main() {
     expect(find.text('비활성'), findsOneWidget);
     expect(find.text('둘째 예배'), findsOneWidget);
     expect(find.text('첫째 예배'), findsOneWidget);
-    expect(find.byTooltip('예배시간 등록'), findsOneWidget);
+    expect(find.byTooltip('예배 일정 등록'), findsOneWidget);
+    await tester.tap(find.text('둘째 예배'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('예배 일정 삭제'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    expect(repository.schedules.length, 2);
+    await tester.tap(find.byTooltip('예배 일정 삭제'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('삭제'));
+    await tester.pumpAndSettle();
+    expect(repository.schedules.single.title, '첫째 예배');
+    expect(find.text('둘째 예배'), findsNothing);
+
   });
 
   testWidgets('목록에서 예정 방송 시작, 종료, 재시작을 바로 처리한다', (tester) async {
@@ -110,7 +125,7 @@ void main() {
     await tester.pumpWidget(
       AppScope(
         state: state,
-        child: const MaterialApp(home: LiveBroadcastAdminScreen()),
+        child: MaterialApp(theme: AppTheme.light, home: const LiveBroadcastAdminScreen()),
       ),
     );
     await tester.pumpAndSettle();
@@ -146,12 +161,12 @@ void main() {
     expect(find.text('예정'), findsOneWidget);
     expect(find.text('방송 중'), findsOneWidget);
     expect(find.text('종료'), findsOneWidget);
-    expect(find.text('교회 공통 방송 비밀번호'), findsOneWidget);
+    expect(find.text('기본 비밀번호'), findsOneWidget);
     expect(find.text('https://youtu.be/test-live'), findsNothing);
     expect(find.byTooltip('LIVE 방송 등록'), findsOneWidget);
   });
 
-  testWidgets('방송이 없어도 교회 공통 비밀번호를 설정하고 변경·해제한다', (tester) async {
+  testWidgets('방송이 없어도 교회 기본 비밀번호를 설정하고 변경·해제한다', (tester) async {
     final state = createAdminState(RecordingHomeRepository());
     final id = state.activeMembership!.church.id;
     await tester.pumpWidget(
@@ -161,7 +176,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('교회 공통 방송 비밀번호'));
+    await tester.tap(find.text('기본 비밀번호'));
     await tester.pumpAndSettle();
     expect(find.text('현재 상태 · 미설정'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '12');
@@ -176,7 +191,7 @@ void main() {
       expect(await state.liveAccessService.hasPassword(id), isTrue);
       expect(await state.liveAccessService.hasPassword('other'), isFalse);
     }
-    await tester.tap(find.text('공통 비밀번호 해제'));
+    await tester.tap(find.text('기본 비밀번호 해제'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('해제'));
     await tester.pumpAndSettle();
@@ -317,6 +332,11 @@ class RecordingHomeRepository implements HomeRepository {
     String scheduleId,
     WorshipScheduleDraft draft,
   ) => throw UnimplementedError();
+
+  @override
+  Future<void> deleteWorshipSchedule(String churchId, String scheduleId) async {
+    schedules.removeWhere((item) => item.id == scheduleId);
+  }
 
   @override
   Future<List<LiveBroadcast>> getLiveBroadcasts(String churchId) async {

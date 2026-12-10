@@ -8,6 +8,7 @@ class UserResponse(BaseModel):
 
     id: int
     name: str
+    display_name: str | None = None
     email: str | None
     phone: str | None
     email_verified_at: datetime | None

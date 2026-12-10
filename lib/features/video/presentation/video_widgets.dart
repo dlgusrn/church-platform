@@ -120,6 +120,11 @@ class CollectionStrip extends StatelessWidget {
   }
 }
 
+extension _VideoLabels on VideoItem {
+  String get listTitle => nasPath == null ? title : nasFileName(nasPath!);
+  String get listSubtitle => nasPath == null ? dateLabel(recordedAt) : nasFileStem(nasPath!);
+}
+
 class VideoCard extends StatelessWidget {
   const VideoCard({
     super.key,
@@ -132,48 +137,11 @@ class VideoCard extends StatelessWidget {
   final String? category, collection;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => Card(
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(2),
-            child: Thumbnail(video: video, width: 152, height: 85.5),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    video.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    dateLabel(video.recordedAt),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  if (category != null || collection != null)
-                    Text(
-                      [category, collection].whereType<String>().join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
+  Widget build(BuildContext context) => SermonCard(
+    title: video.listTitle,
+    preview: Thumbnail(video: video, width: 152, height: 85.5),
+    details: [video.listSubtitle, [category, collection].whereType<String>().join(' · ')],
+    onTap: onTap,
   );
 }
 
@@ -213,7 +181,7 @@ class Thumbnail extends StatelessWidget {
   }
 }
 
-String dateLabel(DateTime d) =>
+String dateLabel(DateTime? d) => d == null ? '촬영일 미상' :
     '${d.year.toString().padLeft(4, '0')}. ${d.month.toString().padLeft(2, '0')}. ${d.day.toString().padLeft(2, '0')}';
 
 class _Empty extends StatelessWidget {

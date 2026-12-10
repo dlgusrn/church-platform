@@ -254,7 +254,7 @@ void main() {
       await f.state.refreshHomeAndMembership();
       expect(f.state.activeMembership?.roleName, role.name);
       expect(
-        f.state.has(AppPermission.noticeView),
+        f.state.has(AppPermission.scheduleView),
         role == MockAppDataStore.staffRole,
       );
     }
@@ -332,7 +332,7 @@ void main() {
     expect(
       NavigationPolicy.available(fixture.state.effectivePermissions)
           .map((item) => item.label),
-      ['홈', '영상', '더보기'],
+      ['홈', '영상', '음성', '더보기'],
     );
   });
 
@@ -445,7 +445,7 @@ void main() {
         find.text(
           status == LiveBroadcastStatus.ended
               ? '현재 진행 중인 생방송이 없습니다.'
-              : '교회 공통 방송 비밀번호가 설정되지 않았습니다. 관리자에게 문의해주세요.',
+              : '기본 비밀번호가 설정되지 않았습니다. 관리자에게 문의해주세요.',
         ),
         findsOneWidget,
       );
@@ -561,7 +561,7 @@ void main() {
     );
   });
 
-  test('Case 3: 성도 Role 승인 후 live.access와 vod.view가 적용된다', () async {
+  test('Case 3: 성도 Role 승인 후 생방송, 영상, 공지 조회 권한이 적용된다', () async {
     final fixture = createFixture();
     final auth = MockAuthRepository(fixture.store);
     final repository = MockMembershipRepository(fixture.store);
@@ -585,6 +585,9 @@ void main() {
     expect(approved.effectivePermissions, {
       AppPermission.liveAccess,
       AppPermission.vodView,
+      AppPermission.mediaVideoView,
+      AppPermission.mediaAudioView,
+      AppPermission.noticeView,
     });
   });
 
@@ -634,7 +637,7 @@ void main() {
     expect(
       NavigationPolicy.available(fixture.state.effectivePermissions)
           .map((item) => item.label),
-      ['홈', '영상', '더보기'],
+      ['홈', '영상', '음성', '더보기'],
     );
   });
 
@@ -687,10 +690,11 @@ void main() {
     expect(find.text('교회 관리'), findsNothing);
     expect(find.text('예배 일정 관리'), findsNothing);
     expect(find.text('LIVE 방송 관리'), findsNothing);
-    expect(find.text('팝업공지 관리'), findsNothing);
+    expect(find.text('팝업 공지 관리'), findsNothing);
 
     fixture.state.toggleRuntimePermission(AppPermission.scheduleManage);
     await tester.pump();
+    expect(find.text('예배 관리'), findsOneWidget);
     expect(find.text('예배 일정 관리'), findsOneWidget);
     expect(find.text('LIVE 방송 관리'), findsNothing);
 
@@ -700,11 +704,11 @@ void main() {
 
     fixture.state.toggleRuntimePermission(AppPermission.popupNoticeManage);
     await tester.pump();
-    expect(find.text('팝업공지 관리'), findsOneWidget);
+    expect(find.text('팝업 공지 관리'), findsOneWidget);
 
     fixture.state.toggleRuntimePermission(AppPermission.popupNoticeManage);
     await tester.pump();
-    expect(find.text('팝업공지 관리'), findsNothing);
+    expect(find.text('팝업 공지 관리'), findsNothing);
 
     fixture.state.toggleRuntimePermission(AppPermission.scheduleManage);
     await tester.pump();
@@ -717,10 +721,12 @@ void main() {
     expect(find.text('교회 관리'), findsNothing);
   });
 
-  testWidgets('공지사항 메뉴는 notice.view 권한에 따라 노출된다', (tester) async {
+  testWidgets('공지 열람 권한이 있어도 더보기 일반 메뉴는 계정 관리만 표시한다', (tester) async {
     final fixture = createFixture();
     final user = fixture.store.userById('user-c')!;
-    final membershipWithoutNoticeView = user.approvedMemberships.last;
+    final membershipWithoutNoticeView = user.approvedMemberships.last.copyWith(
+      excludedPermissions: {AppPermission.noticeView},
+    );
     expect(
       membershipWithoutNoticeView.effectivePermissions.contains(
         AppPermission.noticeView,
@@ -742,7 +748,7 @@ void main() {
 
     fixture.state.toggleRuntimePermission(AppPermission.noticeView);
     await tester.pump();
-    expect(find.text('공지사항'), findsOneWidget);
+    expect(find.text('공지사항'), findsNothing);
   });
 
   testWidgets('live.access만으로는 교회 관리나 LIVE 관리 메뉴가 노출되지 않는다', (tester) async {
@@ -798,7 +804,7 @@ void main() {
     });
   }
 
-  testWidgets('More의 교회 변경과 로그아웃은 기존 AppState flow를 호출한다', (tester) async {
+  testWidgets('더보기에서 교회 변경을 숨기고 로그아웃을 유지한다', (tester) async {
     final fixture = createFixture();
     final user = fixture.store.userById('user-c')!;
     fixture.state
@@ -820,10 +826,9 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('교회 변경'));
-    expect(fixture.state.status, AppSessionStatus.selectingChurch);
-
-    fixture.state.status = AppSessionStatus.authenticated;
+    expect(find.text('교회 변경'),findsNothing);
+    expect(find.text('비밀번호 변경'),findsNothing);
+    await tester.ensureVisible(find.text('로그아웃'));
     await tester.tap(find.text('로그아웃'));
     await tester.pump();
     expect(fixture.state.status, AppSessionStatus.signedOut);
@@ -904,11 +909,12 @@ void main() {
       membershipId: pending.id,
       role: MockAppDataStore.memberRole,
       addedPermissions: {AppPermission.mediaAudioView},
-      excludedPermissions: {AppPermission.vodView},
+      excludedPermissions: {AppPermission.vodView, AppPermission.mediaVideoView},
     );
     expect(approved.effectivePermissions, {
       AppPermission.liveAccess,
       AppPermission.mediaAudioView,
+      AppPermission.noticeView,
     });
     expect(
       NavigationPolicy.available(approved.effectivePermissions)
@@ -987,7 +993,7 @@ void main() {
     expect(
       NavigationPolicy.available(fixture.state.effectivePermissions)
           .map((item) => item.label),
-      ['홈', '영상', '더보기'],
+      ['홈', '영상', '음성', '더보기'],
     );
     await fixture.state.signOut();
     await fixture.state.signIn(

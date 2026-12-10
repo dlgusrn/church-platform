@@ -58,7 +58,7 @@ abstract final class LiveEntry {
     if (!live.hasEntryPassword) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('교회 공통 방송 비밀번호가 설정되지 않았습니다. 관리자에게 문의해주세요.'),
+          content: Text('기본 비밀번호가 설정되지 않았습니다. 관리자에게 문의해주세요.'),
         ),
       );
       return;
